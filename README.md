@@ -3,7 +3,7 @@
 A PWA that finds the dates on which **sesame (tila) tarpana should be avoided**, using
 Drik Ganita Panchang (tithi + nakshatra at sunrise).
 
-Live site: **https://tarpana-cloudflare.pages.dev**
+Live site: **https://tarpana.projectlock.work** (Cloudflare Pages: `https://tarpana-cloudflare.pages.dev`)
 
 ---
 
@@ -22,11 +22,25 @@ Live site: **https://tarpana-cloudflare.pages.dev**
    - a **live auto-sync feed URL** (`/calendar.ics`) for Google Calendar / Apple Calendar
    - a **one-time `.ics` download**
 
+## Theme
+
+The app ships with a **warm dark theme by default** and a **light theme**, switchable with the
+🌙/☀️ button in the header.
+
+- The dark palette is **derived from the light theme** — the same cream, amber and brown hues
+  (`#191310` → `#251b14` background, `#f0c274` headings, `#f59e0b` accents), only the
+  lightness is inverted. It is deliberately *not* a generic blue/grey dark theme.
+- All colours are CSS custom properties (`--bg-top`, `--card-bg`, `--btn-grad`, …) declared
+  once for `:root` and once for `[data-theme="dark"]`.
+- The choice is stored in `localStorage` under `tarpana-theme` and applied by a tiny inline
+  script in `<head>`, so the page never flashes the wrong theme on load.
+- `color-scheme` is set per theme, so native dropdowns, scrollbars and form controls follow along.
+
 ## Architecture (100% Cloudflare Pages compatible)
 
 | File | Role |
 |---|---|
-| `index.html` | the page (no inline JavaScript — it loads `app.js`) |
+| `index.html` | the page (loads `app.js`; the only inline script sets the theme before paint) |
 | `app.js` | client logic: geocoding, panchang maths, table, ICS download |
 | `_worker.js` | Cloudflare Pages Worker (advanced mode) serving `/calendar.ics` |
 | `sw.js` | service worker (network-first, offline fallback) |

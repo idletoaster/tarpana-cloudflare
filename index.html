@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 
 <head>
   <meta charset="UTF-8" />
@@ -8,19 +8,141 @@
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   <link rel="apple-touch-icon" sizes="180x180" href="/icon.svg" />
   <link rel="manifest" href="/manifest.json" />
-  <meta name="theme-color" content="#b45309" />
+  <meta name="color-scheme" content="dark light" />
+  <meta name="theme-color" content="#191310" />
+  <script>
+    /* Apply the saved theme before first paint so the page never flashes.
+       Default = dark (the warm palette derived from the light theme). */
+    (function () {
+      var theme = "dark";
+      try {
+        var saved = localStorage.getItem("tarpana-theme");
+        if (saved === "light" || saved === "dark") theme = saved;
+      } catch (e) { /* storage blocked -> keep default */ }
+      document.documentElement.setAttribute("data-theme", theme);
+    })();
+  </script>
   <style>
+    /* ---------------------------------------------------------------------
+     * Theme tokens.
+     * The light theme keeps the original cream/amber/brown look. The dark
+     * theme is derived from exactly those hues — same warm brown family,
+     * only the lightness is inverted — so the two themes look like one
+     * product rather than two different designs.
+     * ------------------------------------------------------------------- */
+    :root {
+      color-scheme: light;
+
+      --bg-top: #fffbeb;
+      --bg-bottom: #fef3c7;
+      --text: #1f2937;
+
+      --card-bg: #ffffff;
+      --card-border: #fde68a;
+      --card-shadow: 0 4px 20px rgba(146, 64, 14, 0.08);
+
+      --heading: #78350f;
+      --muted: #6b7280;
+
+      --field-bg: #ffffff;
+      --field-border: #d1d5db;
+      --field-text: #1f2937;
+
+      --btn-grad: linear-gradient(135deg, #d97706, #b45309);
+      --btn-text: #ffffff;
+      --btn-hover: linear-gradient(135deg, #b45309, #92400e);
+
+      --secondary-bg: #fffbeb;
+      --secondary-text: #92400e;
+      --secondary-border: #fcd34d;
+
+      --sync-bg: #fffbeb;
+      --sync-border: #f59e0b;
+      --sync-text: #78350f;
+
+      --pill-bg: #fef3c7;
+      --pill-text: #92400e;
+
+      --th-bg: #fef3c7;
+      --th-text: #78350f;
+      --th-border: #fcd34d;
+
+      --td-border: #f3f4f6;
+
+      --badge-bg: #fee2e2;
+      --badge-text: #991b1b;
+
+      --link-bg: #fffbeb;
+      --link-border: #fcd34d;
+      --link-text: #b45309;
+
+      --diya-grad: linear-gradient(135deg, #d97706, #7c2d12);
+      --focus-ring: #d97706;
+    }
+
+    [data-theme="dark"] {
+      color-scheme: dark;
+
+      /* Same warm amber/brown hues as the light theme, inverted. */
+      --bg-top: #191310;
+      --bg-bottom: #251b14;
+      --text: #f4e9d8;
+
+      --card-bg: #221a13;
+      --card-border: #3d2d20;
+      --card-shadow: 0 4px 24px rgba(0, 0, 0, 0.45);
+
+      --heading: #f0c274;
+      --muted: #b3a08c;
+
+      --field-bg: #2a2018;
+      --field-border: #4a3828;
+      --field-text: #f4e9d8;
+
+      --btn-grad: linear-gradient(135deg, #f59e0b, #d97706);
+      --btn-text: #2a1503;
+      --btn-hover: linear-gradient(135deg, #fbbf24, #f59e0b);
+
+      --secondary-bg: #2a2018;
+      --secondary-text: #f0c274;
+      --secondary-border: #5a4128;
+
+      --sync-bg: #2a2018;
+      --sync-border: #f59e0b;
+      --sync-text: #f3cf8d;
+
+      --pill-bg: #37281c;
+      --pill-text: #f3cf8d;
+
+      --th-bg: #33261b;
+      --th-text: #f3cf8d;
+      --th-border: #5a4128;
+
+      --td-border: #35271d;
+
+      --badge-bg: #4a1f1f;
+      --badge-text: #fca5a5;
+
+      --link-bg: #33261b;
+      --link-border: #5a4128;
+      --link-text: #f0c274;
+
+      --diya-grad: linear-gradient(135deg, #f59e0b, #9a3412);
+      --focus-ring: #fbbf24;
+    }
+
     * {
       box-sizing: border-box;
     }
 
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: linear-gradient(180deg, #fffbeb 0%, #fef3c7 100%);
+      background: linear-gradient(180deg, var(--bg-top) 0%, var(--bg-bottom) 100%);
       min-height: 100vh;
-      color: #1f2937;
+      color: var(--text);
       margin: 0;
       padding: 24px 16px;
+      transition: background 0.25s ease, color 0.25s ease;
     }
 
     .container {
@@ -29,12 +151,13 @@
     }
 
     .card {
-      background: #fff;
+      background: var(--card-bg);
       border-radius: 16px;
       padding: 20px 24px;
-      box-shadow: 0 4px 20px rgba(146, 64, 14, 0.08);
-      border: 1px solid #fde68a;
+      box-shadow: var(--card-shadow);
+      border: 1px solid var(--card-border);
       margin-bottom: 20px;
+      transition: background 0.25s ease, border-color 0.25s ease;
     }
 
     .header-row {
@@ -47,7 +170,7 @@
       width: 52px;
       height: 52px;
       border-radius: 14px;
-      background: linear-gradient(135deg, #d97706, #7c2d12);
+      background: var(--diya-grad);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -58,13 +181,13 @@
     h1 {
       font-size: 1.45rem;
       margin: 0 0 4px;
-      color: #78350f;
+      color: var(--heading);
     }
 
     .subtitle {
       margin: 0;
       font-size: 0.92rem;
-      color: #6b7280;
+      color: var(--muted);
     }
 
     .grid {
@@ -80,7 +203,7 @@
       text-transform: uppercase;
       letter-spacing: 0.03em;
       margin-bottom: 6px;
-      color: #78350f;
+      color: var(--heading);
     }
 
     input,
@@ -88,51 +211,82 @@
       width: 100%;
       padding: 11px 12px;
       border-radius: 10px;
-      border: 1px solid #d1d5db;
+      border: 1px solid var(--field-border);
       font-size: 0.95rem;
-      background: #fff;
+      background: var(--field-bg);
+      color: var(--field-text);
+    }
+
+    input:focus,
+    select:focus,
+    button:focus-visible {
+      outline: 2px solid var(--focus-ring);
+      outline-offset: 2px;
     }
 
     button {
       width: 100%;
       padding: 12px 16px;
       border-radius: 10px;
-      background: linear-gradient(135deg, #d97706, #b45309);
-      color: #fff;
+      background: var(--btn-grad);
+      color: var(--btn-text);
       border: none;
       font-size: 0.98rem;
       font-weight: 600;
       cursor: pointer;
       margin-top: 14px;
+      transition: background 0.2s ease, color 0.2s ease;
     }
 
     button:hover {
-      background: linear-gradient(135deg, #b45309, #92400e);
+      background: var(--btn-hover);
     }
 
     button.secondary {
-      background: #fffbeb;
-      color: #92400e;
-      border: 1px solid #fcd34d;
+      background: var(--secondary-bg);
+      color: var(--secondary-text);
+      border: 1px solid var(--secondary-border);
       margin-top: 0;
     }
 
+    button.secondary:hover {
+      background: var(--pill-bg);
+    }
+
+    /* Theme switch — a small pill in the header, not a full-width action. */
+    #themeToggle {
+      width: auto;
+      margin: 0 0 0 auto;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: var(--secondary-bg);
+      color: var(--secondary-text);
+      border: 1px solid var(--secondary-border);
+      font-size: 0.88rem;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    #themeToggle:hover {
+      background: var(--pill-bg);
+    }
+
     .sync-box {
-      background: #fffbeb;
-      border: 1px dashed #f59e0b;
+      background: var(--sync-bg);
+      border: 1px dashed var(--sync-border);
       padding: 12px;
       border-radius: 10px;
       word-break: break-all;
       font-family: monospace;
       font-size: 0.82rem;
-      color: #78350f;
+      color: var(--sync-text);
       margin-bottom: 12px;
     }
 
     .status-pill {
       display: inline-block;
-      background: #fef3c7;
-      color: #92400e;
+      background: var(--pill-bg);
+      color: var(--pill-text);
       padding: 6px 12px;
       border-radius: 999px;
       font-size: 0.86rem;
@@ -149,20 +303,20 @@
     th {
       text-align: left;
       padding: 12px 10px;
-      background: #fef3c7;
-      color: #78350f;
-      border-bottom: 2px solid #fcd34d;
+      background: var(--th-bg);
+      color: var(--th-text);
+      border-bottom: 2px solid var(--th-border);
     }
 
     td {
       padding: 12px 10px;
-      border-bottom: 1px solid #f3f4f6;
+      border-bottom: 1px solid var(--td-border);
     }
 
     .badge {
       display: inline-block;
-      background: #fee2e2;
-      color: #991b1b;
+      background: var(--badge-bg);
+      color: var(--badge-text);
       padding: 3px 8px;
       border-radius: 6px;
       font-size: 0.82rem;
@@ -172,13 +326,27 @@
     a.drik-link {
       display: inline-block;
       padding: 5px 10px;
-      background: #fffbeb;
-      border: 1px solid #fcd34d;
+      background: var(--link-bg);
+      border: 1px solid var(--link-border);
       border-radius: 6px;
-      color: #b45309;
+      color: var(--link-text);
       text-decoration: none;
       font-weight: 600;
       font-size: 0.84rem;
+    }
+
+    a.drik-link:hover {
+      background: var(--pill-bg);
+    }
+
+    @media (max-width: 560px) {
+      .header-row {
+        flex-wrap: wrap;
+      }
+
+      #themeToggle {
+        margin: 8px 0 0 auto;
+      }
     }
   </style>
 </head>
@@ -193,6 +361,7 @@
           <p class="subtitle">Identifies dates where sesame-seed Tarpana should be avoided (use plain water + akshatas
             instead).</p>
         </div>
+        <button id="themeToggle" type="button" title="Switch theme" aria-label="Switch theme">🌙 Dark</button>
       </div>
     </div>
 

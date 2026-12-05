@@ -4,8 +4,8 @@
   "description": "Drik Ganita Panchang tracker for dates to avoid sesame Tarpana.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#fffaf3",
-  "theme_color": "#b45309",
+  "background_color": "#191310",
+  "theme_color": "#191310",
   "icons": [
     {
       "src": "/icon.svg",

@@ -54,6 +54,46 @@
   var currentRows = [];
   var currentAddress = "";
 
+  /* ---------------------------------------------------------------------------
+   * Theme — dark by default, remembered per browser.
+   * The <html data-theme> attribute is already set by the small inline
+   * script in <head> (before first paint); this code only keeps the button
+   * label and the browser UI colour in sync and persists the choice.
+   * ------------------------------------------------------------------------ */
+  var THEME_KEY = "tarpana-theme";
+  var THEME_UI = { dark: "#191310", light: "#fffbeb" };
+
+  function currentTheme() {
+    return document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
+  }
+
+  function applyTheme(theme, persist) {
+    document.documentElement.setAttribute("data-theme", theme);
+
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", THEME_UI[theme]);
+
+    var btn = document.getElementById("themeToggle");
+    if (btn) {
+      var toLight = theme === "dark";
+      btn.textContent = toLight ? "☀️ Light" : "🌙 Dark";
+      var label = toLight ? "Switch to light theme" : "Switch to dark theme";
+      btn.setAttribute("aria-label", label);
+      btn.setAttribute("title", label);
+      btn.setAttribute("aria-pressed", toLight ? "false" : "true");
+    }
+
+    if (persist) {
+      try {
+        localStorage.setItem(THEME_KEY, theme);
+      } catch (e) { /* storage blocked — theme still applies for this page */ }
+    }
+  }
+
+  function toggleTheme() {
+    applyTheme(currentTheme() === "dark" ? "light" : "dark", true);
+  }
+
   function norm360(d) {
     return ((d % 360) + 360) % 360;
   }
@@ -322,6 +362,11 @@
    * ------------------------------------------------------------------------ */
   function init() {
     document.getElementById("runBtn").addEventListener("click", loadDates);
+
+    var themeBtn = document.getElementById("themeToggle");
+    if (themeBtn) themeBtn.addEventListener("click", toggleTheme);
+    applyTheme(currentTheme(), false);
+
     loadDates();
 
     if ("serviceWorker" in navigator) {
@@ -341,4 +386,5 @@
   window.loadDates = loadDates;
   window.copyUrl = copyUrl;
   window.downloadIcs = downloadIcs;
+  window.toggleTheme = toggleTheme;
 })();

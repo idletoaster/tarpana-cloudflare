@@ -1,7 +1,7 @@
 /* Service worker — network-first with cache fallback so the app keeps
  * working offline but always picks up new deployments immediately. */
 
-const CACHE = "tarpana-cf-v2";
+const CACHE = "tarpana-cf-v3";
 const PRECACHE = ["/", "/index.html", "/app.js", "/manifest.json", "/icon.svg"];
 
 self.addEventListener("install", (event) => {
