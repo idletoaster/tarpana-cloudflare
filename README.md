@@ -61,6 +61,14 @@ The app ships with a **warm dark theme by default** and a **light theme**, switc
 `app.js` and `_worker.js` implement the *same* panchang maths, so the table on the page and
 the subscribed calendar feed always agree.
 
+## Deploying
+
+`index.html` loads `/app.js?v=3` and `sw.js` holds the same version in `APP_VERSION`.
+Cloudflare serves `/app.js` with `max-age=14400`, so a browser could otherwise pair a
+fresh `index.html` with a stale `app.js` after a deploy and break the app (the service
+worker therefore also revalidates every request with `cache: "no-cache"`).
+**Bump `?v=` in `index.html` and `APP_VERSION` in `sw.js` whenever `app.js` changes.**
+
 ## Local development (same runtime as production)
 
 ```bash

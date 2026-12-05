@@ -543,6 +543,9 @@
     </div>
   </div>
 
-  <script src="/app.js" defer></script>
+  <!-- app.js?v=3 : the version query busts the browser cache so a fresh
+       index.html is never paired with a stale app.js. Bump it (here and in
+       sw.js) whenever app.js changes. -->
+  <script src="/app.js?v=3" defer></script>
 </body>
 </html>

@@ -1,8 +1,19 @@
 /* Service worker — network-first with cache fallback so the app keeps
  * working offline but always picks up new deployments immediately. */
 
-const CACHE = "tarpana-cf-v3";
-const PRECACHE = ["/", "/index.html", "/app.js", "/manifest.json", "/icon.svg"];
+const CACHE = "tarpana-cf-v4";
+
+/* Cache busting: index.html and app.js must always come from the SAME
+ * deployment. Cloudflare serves /app.js with `max-age=14400`, so a browser
+ * can pair a fresh index.html with a stale app.js after a deploy (which
+ * breaks the app). Two safeguards:
+ *   1. app.js is requested with a version query string (?v=N) - bump N
+ *      whenever app.js changes, so the URL is new and never stale;
+ *   2. the service worker always revalidates with the origin
+ *      (cache: "no-cache"), instead of trusting the 4 hour HTTP cache.
+ * Bump APP_VERSION in index.html and APP_CACHE here together. */
+const APP_VERSION = "3";
+const PRECACHE = ["/", "/index.html", "/app.js?v=" + APP_VERSION, "/manifest.json", "/icon.svg"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -33,7 +44,7 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname === "/calendar.ics" || url.pathname === "/calendar") return;
 
   event.respondWith(
-    fetch(request)
+    fetch(request, { cache: "no-cache" })
       .then((response) => {
         const copy = response.clone();
         caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => { });

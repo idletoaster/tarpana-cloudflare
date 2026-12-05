@@ -418,6 +418,19 @@
    * Bootstrap
    * ------------------------------------------------------------------------ */
   function init() {
+    /* Guard against the page and the script being out of sync (a browser
+       that paired a fresh index.html with a cached app.js). Say so politely
+       instead of throwing a cryptic TypeError. */
+    var required = ["city", "days", "month", "day", "runBtn", "status", "resultsBody", "themeToggle"];
+    var missing = [];
+    required.forEach(function (id) {
+      if (!document.getElementById(id)) missing.push(id);
+    });
+    if (missing.length) {
+      setStatus("App updated — please reload the page (F5) to get the latest version.");
+      return;
+    }
+
     document.getElementById("runBtn").addEventListener("click", loadDates);
 
     var themeBtn = document.getElementById("themeToggle");
