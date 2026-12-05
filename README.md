@@ -98,14 +98,19 @@ Everything is *computed*, nothing is looked up (except the eclipse catalogue):
 - **Tithi / nakshatra / yoga** — sidereal longitudes of Sun and Moon (Lahiri ayanamsa),
   evaluated at sunrise in the selected city. The yoga uses Drik's own rule
   `floor((λ_moon + λ_sun) / (360/27)) mod 27 + 1` (validated against 166 Drik days).
-- **Lunar months** — Amanta months run new moon → new moon, Purnimanta months
-  Purnima → Purnima; a month begins at the **sunrise after** the relevant new/full moon and
-  is named after the sidereal rashi the Sun enters during it. Two consecutive months with
-  the same ingress → the second one is the **Adhika masa**; the name the year skips is the
-  **Kshaya masa**.
+- **Lunar months** — the app uses the **amanta** months: a lunar month begins on the
+  **sunrise after a new moon** and ends with the **Amavasya** (the 15th tithi of the month
+  is the Purnima), and it is named after the sidereal rashi the Sun enters during it.
+  Because the month and the tithi are taken from the same scheme, a day is never called
+  "Kartika Amavasya" and "Margashirsha Shukla Pratipada" at the same time — 08/12/2026 is
+  "Kartika Amavasya" (Drik's own *Amanta* column for that day).
+  The purnimanta months (Purnima → Purnima) are computed as well and are kept in
+  `dayFeatures().purnimantaMasa` for reference; both schemes were checked against
+  Drik Panchang. Two consecutive months with the same ingress → the second one is the
+  **Adhika masa**; the name the year skips is the **Kshaya masa**.
 - **Sankranti** — solved as a *sidereal* solar ingress (`λ_sun_sidereal = 30k`).
 - **Pitri Paksha** — from the Krishna Pratipada (the day after the Purnima) to the
-  Mahalaya Amavasya (the new moon inside the Kartika month), as the source defines it:
+  Mahalaya Amavasya (the new moon that opens the Kartika month), as the source defines it:
   "Krishna Pratipada to Amavasya of Bhadrapada month".
 - **Janma** — the masa + tithi of a birth instant and the yearly recurrence of that tithi.
 - **Time zone** — the offset is derived from the IANA zone name of the city
@@ -116,11 +121,11 @@ Everything is *computed*, nothing is looked up (except the eclipse catalogue):
   *whether it is visible from the chosen place*.
 
 The module was validated against Drik Panchang's own 2026 day-panchang data (tithi,
-nakshatra, amanta and purnimanta month names, sankranti dates: **90/90 days match**).
+nakshatra, amanta and purnimanta month names, sankranti dates: **128/128 days match**).
 
 ## Deploying
 
-`index.html` loads `/app.js?v=4` and `sw.js` holds the same version in `APP_VERSION`.
+`index.html` loads `/app.js?v=8` and `sw.js` holds the same version in `APP_VERSION`.
 Cloudflare serves `/app.js` with `max-age=14400`, so a browser could otherwise pair a
 fresh `index.html` with a stale `app.js` after a deploy and break the app (the service
 worker therefore also revalidates every request with `cache: "no-cache"`).

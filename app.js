@@ -215,7 +215,7 @@ const janmaCache = new Map();
 function janmaDaysForYear(year, janma, loc) {
   const out = {};
   if (!janma || !loc) return out;
-  const key = year + "|" + janma.masa + "|" + janma.tithiIdx + "|" +
+  const key = year + "|" + (janma.masaBase || janma.masa) + "|" + janma.tithiIdx + "|" +
     loc.lat + "," + loc.lon + "|" + loc.offset;
   if (janmaCache.has(key)) return janmaCache.get(key);
   const list = janmaBirthdays(year, janma, loc.lat, loc.lon, loc.offset / 3600);
@@ -300,6 +300,7 @@ async function calculateJanma() {
     const tithi = TITHIS[j.tithiIdx];
     const janma = {
       masa: j.masa,
+      masaBase: j.masaBase,
       masaRashi: j.masaRashi,
       tithiIdx: j.tithiIdx,
       tithi,
@@ -327,7 +328,7 @@ function janmaFromDropdowns() {
   const idx = Number(document.getElementById("day").value);
   if (!masa || idx < 0 || !TITHIS[idx]) return null;
   const tithi = TITHIS[idx];
-  return { masa: masa, tithiIdx: idx, tithi: tithi, label: masa + " " + tithi };
+  return { masa: masa, masaBase: masa, tithiIdx: idx, tithi: tithi, label: masa + " " + tithi };
 }
 
 /** Keep the two drop-downs in sync with the stored vedic birthday. */
@@ -340,7 +341,7 @@ function syncDropdowns(janma) {
     dayEl.value = "-1";
     return;
   }
-  monthEl.value = janma.masa;
+  monthEl.value = janma.masaBase || janma.masa;
   dayEl.value = String(janma.tithiIdx);
 }
 
@@ -469,7 +470,7 @@ function renderFeeds(city, useBday, month, day) {
     "&day=" + day;
   if (janma) {
     /* only the derived values travel in the URL - never the birth date */
-    qs += "&jm_masa=" + encodeURIComponent(janma.masa) +
+    qs += "&jm_masa=" + encodeURIComponent(janma.masaBase || janma.masa) +
       "&jm_tithi=" + janma.tithiIdx;
   }
   const origin = window.location.origin;

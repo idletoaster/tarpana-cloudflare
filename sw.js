@@ -1,7 +1,7 @@
 /* Service worker — network-first with cache fallback so the app keeps
  * working offline but always picks up new deployments immediately. */
 
-const CACHE = "tarpana-cf-v8";
+const CACHE = "tarpana-cf-v9";
 
 /* Cache busting: index.html and app.js must always come from the SAME
  * deployment. Cloudflare serves /app.js with `max-age=14400`, so a browser
@@ -12,7 +12,7 @@ const CACHE = "tarpana-cf-v8";
  *   2. the service worker always revalidates with the origin
  *      (cache: "no-cache"), instead of trusting the 4 hour HTTP cache.
  * Bump APP_VERSION in index.html and APP_CACHE here together. */
-const APP_VERSION = "7";
+const APP_VERSION = "8";
 const PRECACHE = [
   "/", "/index.html", "/app.js?v=" + APP_VERSION,
   "/js/astro-core.js", "/js/eclipse-data.js",

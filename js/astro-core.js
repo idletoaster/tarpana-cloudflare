@@ -70,7 +70,7 @@ export const YOGA_VYATIPATA = 17;
    corresponding rashi.  Adhika (intercalary) months repeat one of these. */
 export const MASA = [
   "Chaitra", "Vaisakha", "Jyeshtha", "Ashadha", "Shravana", "Bhadrapada",
-  "Ashwin", "Kartika", "Margashirsha", "Pausha", "Magha", "Phalguna"
+  "Ashwina", "Kartika", "Margashirsha", "Pausha", "Magha", "Phalguna"
 ];
 
 export const RASHIS = [
@@ -776,6 +776,16 @@ export function findMasa(months, name) {
   return months.filter((m) => m.name === name || m.baseName === name);
 }
 
+/**
+ * The plain name of a masa, without the "Adhika " prefix and with the
+ * spelling Drik Panchang uses ("Ashwina" - the app used to write "Ashwin",
+ * which is still accepted).
+ */
+export function masaName(name) {
+  const n = String(name || "").replace(/^Adhika\s+/i, "").trim();
+  return n.toLowerCase() === "ashwin" ? "Ashwina" : n;
+}
+
 /* ---------------------------------------------------------------------------
  * Pitri Paksha — Mahalaya Amavasya to the following Purnima.
  *
@@ -792,16 +802,14 @@ export function pitriPaksha(year, tz = 5.5, lat, lon) {
      For 2026 that is 27 October to 9 November. */
   const from = jdFromUTC(year, 1, 1) - 220;
   const to = jdFromUTC(year + 1, 1, 1) + 220;
-  const months = purnimantaMonths(from, to, tz, lat, lon);
+  const months = amantaMonths(from, to, tz, lat, lon);
   for (const mo of months) {
     if (mo.baseName !== "Kartika" || mo.adhika) continue;
-    /* the Mahalaya Amavasya: the new moon inside the Kartika month */
-    const nms = newMoonList(mo.startJD - 2, mo.endJD + 2);
-    let mahalaya = null;
-    for (const nm of nms) {
-      if (nm > mo.startJD && nm < mo.endJD) mahalaya = nm;
-    }
-    if (mahalaya === null) continue;
+    /* The Mahalaya Amavasya is the new moon that opens the Kartika month -
+       the last day of the month that precedes it.  (In the amanta scheme
+       that same new moon is the Amavasya of the month before Kartika; the
+       event itself is the same.) */
+    const mahalaya = mo.startJD;
     if (localDate(mahalaya, tz).y !== year) continue;
     /* the Krishna Pratipada: the day after the full moon before it */
     const purnimas = purnimaList(mahalaya - 40, mahalaya);
@@ -840,9 +848,13 @@ export function janmaFromBirth(birthJD, tz = 5.5, lat, lon) {
      the one of the local calendar day of the birth (same convention as the
      "Masa" column of the app). */
   const local = localDate(birthJD, tz);
-  const month = purnimantaMonthForDate(local.y, local.m, local.d, tz, lat, lon);
+  /* The month is the amanta month of the local calendar day of the birth:
+     the month that begins after the new moon and ends with the Amavasya. */
+  const month = amantaMonthForDate(local.y, local.m, local.d, tz, lat, lon);
   return {
-    masa: month ? month.baseName : null,
+    masa: month ? (month.adhika ? "Adhika " + month.baseName : month.baseName) : null,
+    masaBase: month ? month.baseName : null,
+    masaAdhika: month ? !!month.adhika : false,
     masaRashi: month ? month.rashi : null,
     tithiIdx: tIdx,
     tithi: TITHIS[tIdx],
@@ -864,10 +876,15 @@ export function janmaFromBirth(birthJD, tz = 5.5, lat, lon) {
 export function janmaBirthdays(year, janma, lat, lon, tz = 5.5) {
   const from = jdFromUTC(year, 1, 1) - 45;
   const to = jdFromUTC(year + 1, 1, 1) + 45;
-  const months = purnimantaMonths(from, to, tz, lat, lon);
+  /* The amanta months: the month begins on the day after a new moon and
+     ends with the Amavasya, so the Amavasya of a month is its last day. */
+  const months = amantaMonths(from, to, tz, lat, lon);
   const out = [];
+  /* the plain name of the masa - an "Adhika " prefix is only a label of one
+     particular year and must not change which months are searched */
+  const wanted = masaName(janma.masaBase || janma.masa);
   for (const m of months) {
-    if (m.baseName !== janma.masa) continue;
+    if (m.baseName !== wanted) continue;
     /* the tithi occurrence inside this month */
     let cursor = m.startJD;
     let found = null;
@@ -1287,12 +1304,21 @@ export function dayFeatures(y, m, d, lat, lon, tz = 5.5, opts = {}) {
     yogaIdx,
     yoga: YOGAS[yogaIdx - 1],
     vyatipata: yogaIdx === YOGA_VYATIPATA,
-    masa: purn ? purn.name : null,
-    masaBase: purn ? purn.baseName : null,
-    masaAdhika: purn ? !!purn.adhika : false,
+    /* The month is named by the amanta scheme: a lunar month begins on the
+       day after a new moon and ends with the Amavasya, so the month and the
+       tithi always belong together (a day is never "Kartika Amavasya" and
+       "Margashirsha Shukla Pratipada" at the same time).
+       An Adhika (intercalary) month is the second of the two months that
+       share a name - the first one keeps the plain name. */
+    masa: amant ? (amant.adhika ? "Adhika " + amant.baseName : amant.baseName) : null,
+    masaBase: amant ? amant.baseName : null,
+    masaAdhika: amant ? !!amant.adhika : false,
     amantaMasa: amant ? amant.name : null,
-    /* the vedic date, e.g. "Margashirsha Shukla Ashtami" */
-    vedicDate: (purn ? purn.name + " " : "") + pan.tithi,
+    /* the same month in the purnimanta (full moon to full moon) scheme,
+       kept for reference and for cross checking */
+    purnimantaMasa: purn ? purn.name : null,
+    /* the vedic date, e.g. "Kartika Amavasya" */
+    vedicDate: (amant ? (amant.adhika ? "Adhika " + amant.baseName : amant.baseName) + " " : "") + pan.tithi,
     amavasya: pan.tithi === "Amavasya",
     purnima: pan.tithi === "Purnima",
     sankranti,
