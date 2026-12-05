@@ -17,7 +17,18 @@ Live site: **https://tarpana.projectlock.work** (Cloudflare Pages: `https://tarp
    - **Friday + Nanda Tithi** (Pratipada / Shashthi / Ekadashi)
    - **Sunday + Bharani / Krittika / Magha** Nakshatra
    - your **Gregorian birthday** (optional)
-   - your **Janma Nakshatra / Janma Tithi** (optional)
+
+   These are exactly the four restrictions listed by the source,
+   [vedicastrologer.org/tarpana](https://www.vedicastrologer.org/tarpana/)
+   ("Tarpana with water containing sesame seeds should not be performed: on a
+   Sunday that has saptami tithi, on a Friday that has a nanda tithi, on a
+   Sunday with Moon in Bharani, Krittika or Magha nakshatra, and on one's
+   birthday"). On those days tarpana may still be done with **plain water and
+   akshatas** instead of sesame seeds.
+
+   The source does **not** mention the Janma Nakshatra or the Janma Tithi, so
+   those two filters are **disabled** (commented out in `index.html`,
+   `app.js` and `_worker.js`) and can be restored at any time.
 4. You get a results table with a "Drik Panchang ↗" verification link per date, plus:
    - a **live auto-sync feed URL** (`/calendar.ics`) for Google Calendar / Apple Calendar
    - a **one-time `.ics` download**
@@ -70,3 +81,40 @@ third of all days — which would silently change which dates get flagged.
 The implementation was validated against NASA JPL's `astronomy-engine` and against
 Drik Panchang's own day panchang pages (e.g. New Delhi, 2026‑09‑04 → Krishna Ashtami /
 Rohini, which the code reproduces).
+
+### Which moment is used: sunrise
+
+The tithi and nakshatra are taken **at sunrise in the selected city** (the sunrise is
+computed from that city's latitude/longitude). This is the standard convention and it is
+what Drik Panchang itself states — *"In Panchang day starts and ends with sunrise"* — so
+"a Sunday that has saptami tithi" means the saptami that is running at sunrise on that
+Sunday.
+
+Measured over 730 days in four cities, using local noon instead of sunrise changes the
+flagged set on only 12–21 days (~2–3 %). Reading it as "the day *has* the tithi at any
+hour between sunrise and sunset" would flag roughly 3–4× more days, which is a much
+looser rule than the panchang day itself.
+
+### Verify links
+
+The "Drik Panchang ↗" links use Drik's own date format, which is **DD/MM/YYYY**
+(`?date=04/12/2026` opens 4 December 2026). The date displayed in the table follows the
+country of the selected city, but the link always uses Drik's format.
+
+Note that Drik Panchang shows the panchang for **New Delhi** unless the visitor picks
+their own city on the site (their location is stored in a cookie, not in the URL), so
+near a tithi boundary the values can legitimately differ from the app.
+
+### Date display format
+
+The date shown in the table follows the country of the selected city:
+
+| Format | Countries |
+|---|---|
+| `MM/DD/YYYY` | USA and the usual companions (US, LR, MM, FM, PW, PH, and US territories) |
+| `DD/MM/YYYY` | India, UK, most of Europe, Australia, NZ, most of Asia/Africa/Americas (default) |
+| `YYYY/MM/DD` | Japan, China, Korea, Taiwan, Mongolia, Iran, Afghanistan, Kazakhstan |
+| `YYYY-MM-DD` | Sweden |
+
+Only the *display* is localised — the calculations and the `.ics` feed always use the
+ISO `YYYY-MM-DD` form, which is what the iCalendar standard requires.

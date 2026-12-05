@@ -138,6 +138,16 @@ function getPanchang(y, m, d, lat, lon) {
 }
 
 function calculateRestrictedDates(loc, { days = 365, useBday = true, month = 1, day = 1, nak = "None", tithi = "None" }) {
+  /* NOTE: `nak` and `tithi` (Janma Nakshatra / Janma Tithi) are accepted for
+     backwards compatibility with older feed URLs, but they are NOT applied.
+     The source (vedicastrologer.org/tarpana) lists only four restrictions:
+       1. a Sunday that has saptami tithi (7th tithi of the lunar fortnight)
+       2. a Friday that has a nanda tithi (1st, 6th or 11th tithi)
+       3. a Sunday with the Moon in Bharani, Krittika or Magha nakshatra
+       4. one's own birthday
+     It never mentions the Janma Nakshatra or Janma Tithi, so those filters
+     were our own extension and have been switched off. Re-enable the two
+     lines marked "Janma" below if they are ever wanted again. */
   const nowStr = new Date().toLocaleDateString("en-CA", { timeZone: loc.tz });
   const [startY, startM, startD] = nowStr.split("-").map(Number);
   const baseUTC = Date.UTC(startY, startM - 1, startD);
@@ -156,8 +166,10 @@ function calculateRestrictedDates(loc, { days = 365, useBday = true, month = 1, 
     if (weekday === 5 && [1, 6, 11].includes(p.tNum)) reasons.push(`Friday + Nanda Tithi (${p.tithi})`);
     if (weekday === 0 && ["Bharani", "Krittika", "Magha"].includes(p.nak)) reasons.push(`Sunday + ${p.nak} Nakshatra`);
     if (useBday && m === month && d === day) reasons.push("Gregorian Birthday");
+    /* Janma (disabled - not part of the source rules):
     if (nak !== "None" && p.nak === nak) reasons.push(`Janma Nakshatra (${nak})`);
     if (tithi !== "None" && p.tithi === tithi) reasons.push(`Janma Tithi (${tithi})`);
+    */
 
     if (reasons.length > 0) {
       rows.push({
@@ -165,8 +177,9 @@ function calculateRestrictedDates(loc, { days = 365, useBday = true, month = 1, 
         tithi: p.tithi,
         nakshatra: p.nak,
         reason: reasons.join(" & "),
-        /* Drik Panchang expects MM/DD/YYYY. */
-        url: `${DRIP_PANCHANG}${pad2(m)}/${pad2(d)}/${y}`
+        /* Drik Panchang expects DD/MM/YYYY (verified: ?date=12/04/2026
+           opens 12 April, ?date=04/12/2026 opens 4 December). */
+        url: `${DRIP_PANCHANG}${pad2(d)}/${pad2(m)}/${y}`
       });
     }
   }

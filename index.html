@@ -434,6 +434,12 @@
             <option value="31">31</option>
           </select>
         </div>
+        <!-- Janma Nakshatra / Janma Tithi filters — DISABLED.
+             The source (vedicastrologer.org/tarpana) does not list the Janma
+             Nakshatra or the Janma Tithi among the days to avoid, so these
+             options have been switched off. Uncomment this block (and the
+             matching lines in app.js) to bring them back. -->
+        <!--
         <div>
           <label>Janma Nakshatra (Optional)</label>
           <select id="nak">
@@ -503,6 +509,7 @@
             <option>Amavasya</option>
           </select>
         </div>
+        -->
       </div>
       <button id="runBtn" onclick="loadDates()">Find Restricted Dates</button>
     </div>

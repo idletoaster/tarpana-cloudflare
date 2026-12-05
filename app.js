@@ -159,7 +159,8 @@
         address: [best.name, best.admin1, best.country].filter(Boolean).join(", "),
         lat: best.latitude,
         lon: best.longitude,
-        tz: best.timezone || "UTC"
+        tz: best.timezone || "UTC",
+        countryCode: best.country_code || ""
       };
     });
   }
@@ -216,8 +217,51 @@
   }
 
   function drikPanchangUrl(y, m, d) {
-    /* Drik Panchang expects MM/DD/YYYY. */
-    return DRIP_PANCHANG + pad2(m) + "/" + pad2(d) + "/" + y;
+    /* Drik Panchang expects DD/MM/YYYY - verified: ?date=12/04/2026 opens
+       12 April, ?date=04/12/2026 opens 4 December. */
+    return DRIP_PANCHANG + pad2(d) + "/" + pad2(m) + "/" + y;
+  }
+
+  /* ---------------------------------------------------------------------------
+   * Date display format per country.
+   *
+   * The date shown in the table follows the country of the selected city:
+   * MM/DD/YYYY in the USA, DD/MM/YYYY in India/UK/most of the world and
+   * YYYY/MM/DD in East Asia. Everything behind the display (the calculation
+   * dates, the ICS feed) stays in ISO YYYY-MM-DD, which is what the calendar
+   * standard expects.
+   * ------------------------------------------------------------------------ */
+  var COUNTRY_DATE_FORMAT = (function () {
+    var map = {};
+
+    /* Month / Day / Year — United States and its usual companions. */
+    ["US", "LR", "MM", "FM", "PW", "PH", "AS", "GU", "MP", "PR", "VI", "UM"].forEach(function (c) {
+      map[c] = "MDY";
+    });
+
+    /* Year / Month / Day — East Asia and a few others. */
+    ["JP", "CN", "KR", "TW", "MN", "IR", "AF", "KZ", "KG"].forEach(function (c) {
+      map[c] = "YMD";
+    });
+
+    /* ISO style — Sweden and anyone who prefers it. */
+    map["SE"] = "ISO";
+
+    return map;
+  })();
+
+  function dateFormatFor(countryCode) {
+    return COUNTRY_DATE_FORMAT[(countryCode || "").toUpperCase()] || "DMY";
+  }
+
+  /* iso = "YYYY-MM-DD" */
+  function formatDate(iso, format) {
+    var p = String(iso).split("-");
+    var y = p[0], m = p[1], d = p[2];
+    if (format === "MDY") return m + "/" + d + "/" + y;
+    if (format === "YMD") return y + "/" + m + "/" + d;
+    if (format === "ISO") return y + "-" + m + "-" + d;
+    return d + "/" + m + "/" + y;
   }
 
   /* ---------------------------------------------------------------------------
@@ -230,14 +274,17 @@
     var days = Number(document.getElementById("days").value) || 90;
     var month = Number(document.getElementById("month").value);
     var day = Number(document.getElementById("day").value);
-    var nak = document.getElementById("nak").value;
-    var tithi = document.getElementById("tithi").value;
     var useBday = month !== 0;
+    /* Janma Nakshatra / Janma Tithi are disabled (not part of the source
+       rules) - their form fields are commented out in index.html. */
+    /* var nak = document.getElementById("nak").value;
+    var tithi = document.getElementById("tithi").value; */
 
     geocodeCity(city).then(function (loc) {
       var nowStr = new Date().toLocaleDateString("en-CA", { timeZone: loc.tz });
       var pts = nowStr.split("-").map(Number);
       var base = Date.UTC(pts[0], pts[1] - 1, pts[2]);
+      var dateFormat = dateFormatFor(loc.countryCode);
       var rows = [];
 
       for (var i = 0; i <= days; i++) {
@@ -257,12 +304,21 @@
           r.push("Sunday + " + p.nak + " Nakshatra");
         }
         if (useBday && m === month && d === day) r.push("Gregorian Birthday");
-        if (nak !== "None" && p.nak === nak) r.push("Janma Nakshatra (" + nak + ")");
-        if (tithi !== "None" && p.tithi === tithi) r.push("Janma Tithi (" + tithi + ")");
+
+        /* Janma Nakshatra / Janma Tithi — DISABLED.
+           The source (vedicastrologer.org/tarpana) lists only four restrictions
+           (Sunday + Saptami, Friday + Nanda, Sunday + Bharani/Krittika/Magha,
+           and one's birthday). It never mentions the Janma Nakshatra or the
+           Janma Tithi, so these filters were our own extension. Uncomment the
+           two lines below to bring them back. */
+        /* if (nak !== "None" && p.nak === nak) r.push("Janma Nakshatra (" + nak + ")");
+        if (tithi !== "None" && p.tithi === tithi) r.push("Janma Tithi (" + tithi + ")"); */
 
         if (r.length) {
+          var isoDate = y + "-" + pad2(m) + "-" + pad2(d);
           rows.push({
-            date: y + "-" + pad2(m) + "-" + pad2(d),
+            date: isoDate,
+            display: formatDate(isoDate, dateFormat),
             day: dt.toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" }),
             tithi: p.tithi,
             nak: p.nak,
@@ -276,11 +332,11 @@
       currentAddress = loc.address;
 
       setStatus("📍 " + loc.address + " (" + loc.tz + ") — " + rows.length +
-        " restricted dates from " + nowStr);
+        " restricted dates from " + formatDate(nowStr, dateFormat));
 
       document.getElementById("resultsBody").innerHTML = rows.map(function (x) {
         return "<tr>" +
-          "<td><strong>" + x.date + "</strong></td>" +
+          "<td><strong>" + x.display + "</strong></td>" +
           "<td>" + x.day + "</td>" +
           "<td>" + x.tithi + "</td>" +
           "<td>" + x.nak + "</td>" +
@@ -293,9 +349,10 @@
         "&days=365" +
         "&use_bday=" + useBday +
         "&month=" + month +
-        "&day=" + day +
-        "&nak=" + encodeURIComponent(nak) +
-        "&tithi=" + encodeURIComponent(tithi);
+        "&day=" + day;
+      /* nak= and tithi= (Janma Nakshatra / Janma Tithi) are no longer sent:
+         the source does not define those rules. The Worker still accepts and
+         ignores them, so existing calendar subscriptions keep working. */
 
       document.getElementById("feedUrl").textContent = window.location.origin + "/calendar.ics?" + qs;
       document.getElementById("syncCard").style.display = "block";
