@@ -5,9 +5,22 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Tarpana Auspicious & Inauspicious Days</title>
+
+  <!-- App icons. iOS ignores SVG for the home screen icon, so the
+       apple-touch-icon has to be a real PNG (opaque, 180x180). Android and
+       desktop use the SVG / PNGs listed in manifest.json. -->
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
-  <link rel="apple-touch-icon" sizes="180x180" href="/icon.svg" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
   <link rel="manifest" href="/manifest.json" />
+
+  <!-- Standalone / home screen behaviour on iOS and Android -->
+  <meta name="application-name" content="Tarpana" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Tarpana" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="format-detection" content="telephone=no" />
   <meta name="color-scheme" content="dark light" />
   <meta name="theme-color" content="#191310" />
   <script>
@@ -616,10 +629,10 @@
     </div>
   </div>
 
-  <!-- app.js?v=8 : the version query busts the browser cache so a fresh
+  <!-- app.js?v=9 : the version query busts the browser cache so a fresh
        index.html is never paired with a stale app.js. Bump it (here and in
        sw.js) whenever app.js changes. The module also imports
        js/astro-core.js and js/eclipse-data.js. -->
-  <script type="module" src="/app.js?v=8"></script>
+  <script type="module" src="/app.js?v=9"></script>
 </body>
 </html>

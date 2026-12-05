@@ -86,6 +86,7 @@ The app ships with a **warm dark theme by default** and a **light theme**, switc
 | `_worker.js` | Cloudflare Pages Worker (advanced mode) serving `/calendar.ics` and `/auspicious.ics` |
 | `sw.js` | service worker (network-first, offline fallback) |
 | `manifest.json`, `icon.svg` | PWA manifest and icon |
+| `icons/` | Source SVGs + generated PNGs (`apple-touch-icon.png` for iOS, 192/512 `any` and `maskable` for Android, 32px favicon) |
 
 **No build step, no npm dependencies, no third-party runtime dependency.**
 `app.js` and `_worker.js` both import `js/astro-core.js`, so the table on the page and
