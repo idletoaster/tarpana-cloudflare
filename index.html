@@ -9,15 +9,14 @@
   <link rel="apple-touch-icon" sizes="180x180" href="/icon.svg" />
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#b45309" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-title" content="Tarpana" />
+  <script src="https://jsdelivr.net"></script>
   <style>
     * {
       box-sizing: border-box;
     }
 
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       background: linear-gradient(180deg, #fffbeb 0%, #fef3c7 100%);
       min-height: 100vh;
       color: #1f2937;
@@ -31,7 +30,7 @@
     }
 
     .card {
-      background: #ffffff;
+      background: #fff;
       border-radius: 16px;
       padding: 20px 24px;
       box-shadow: 0 4px 20px rgba(146, 64, 14, 0.08);
@@ -192,8 +191,7 @@
         <div class="diya-badge">🪔</div>
         <div>
           <h1>Tarpana Restriction Finder (Drik Ganita)</h1>
-          <p class="subtitle">Identifies dates where sesame-seed Tarpana should be avoided (use plain water + akshatas
-            instead).</p>
+          <p class="subtitle">NASA JPL ephemeris calculation for dates to avoid sesame-seed Tarpana.</p>
         </div>
       </div>
     </div>
@@ -370,96 +368,53 @@
   </div>
 
   <script>
-    var TITHIS = [
-      "Shukla Pratipada", "Shukla Dwitiya", "Shukla Tritiya", "Shukla Chaturthi",
-      "Shukla Panchami", "Shukla Shashthi", "Shukla Saptami", "Shukla Ashtami",
-      "Shukla Navami", "Shukla Dashami", "Shukla Ekadashi", "Shukla Dwadashi",
-      "Shukla Trayodashi", "Shukla Chaturdashi", "Purnima",
-      "Krishna Pratipada", "Krishna Dwitiya", "Krishna Tritiya", "Krishna Chaturthi",
-      "Krishna Panchami", "Krishna Shashthi", "Krishna Saptami", "Krishna Ashtami",
-      Use code with caution.
-"Krishna Navami", "Krishna Dashami", "Krishna Ekadashi", "Krishna Dwadashi",
-      "Krishna Trayodashi", "Krishna Chaturdashi", "Amavasya"
-];
-    var NAKSHATRAS = [
-      "Ashwini", "Bharani", "Krittika", "Rohini", "Mrigashira", "Ardra",
-      "Punarvasu", "Pushya", "Ashlesha", "Magha", "Purva Phalguni", "Uttara Phalguni",
-      "Hasta", "Chitra", "Swati", "Vishakha", "Anuradha", "Jyeshtha",
-      "Mula", "Purva Ashadha", "Uttara Ashadha", "Shravana", "Dhanishta",
-      "Shatabhisha", "Purva Bhadrapada", "Uttara Bhadrapada", "Revati"
-    ];
-    var RAD = Math.PI / 180;
-    function norm360(deg) {return ((deg % 360) + 360) % 360;}
-    function geocodeCity(cityInput) {
-      var cityName = cityInput.split(",")[0].trim();
-      var api = "open-meteo.com" + encodeURIComponent(cityName) + "&count=5&language=en&format=json";
-      return fetch(api).then(function (r) {return r.json();}).then(function (data) {
-        if (!data.results || !data.results.length) return null;
-        var match = data.results[0];
-        var queryLower = cityInput.toLowerCase();
-        for (var i = 0; i < data.results.length; i++) {
-          var item = data.results[i];
-          var admin = (item.admin1 || "").toLowerCase();
-          var country = (item.country || "").toLowerCase();
-          if ((admin && queryLower.indexOf(admin) !== -1) || (country && queryLower.indexOf(country) !== -1)) {
-            match = item;
-            break;
-          }
-        }
-        var label = [match.name, match.admin1, match.country].filter(Boolean).join(", ");
-        return {address: label, lat: match.latitude, lon: match.longitude, tz: match.timezone || "UTC"};
+    var TITHIS = ["Shukla Pratipada", "Shukla Dwitiya", "Shukla Tritiya", "Shukla Chaturthi", "Shukla Panchami", "Shukla Shashthi", "Shukla Saptami", "Shukla Ashtami", "Shukla Navami", "Shukla Dashami", "Shukla Ekadashi", "Shukla Dwadashi", "Shukla Trayodashi", "Shukla Chaturdashi", "Purnima", "Krishna Pratipada", "Krishna Dwitiya", "Krishna Tritiya", "Krishna Chaturthi", "Krishna Panchami", "Krishna Shashthi", "Krishna Saptami", "Krishna Ashtami", "Krishna Navami", "Krishna Dashami", "Krishna Ekadashi", "Krishna Dwadashi", "Krishna Trayodashi", "Krishna Chaturdashi", "Amavasya"];
+    var NAKSHATRAS = ["Ashwini", "Bharani", "Krittika", "Rohini", "Mrigashira", "Ardra", "Punarvasu", "Pushya", "Ashlesha", "Magha", "Purva Phalguni", "Uttara Phalguni", "Hasta", "Chitra", "Swati", "Vishakha", "Anuradha", "Jyeshtha", "Mula", "Purva Ashadha", "Uttara Ashadha", "Shravana", "Dhanishta", "Shatabhisha", "Purva Bhadrapada", "Uttara Bhadrapada", "Revati"];
+    var currentRows = [], currentAddress = "";
+    function norm360(d) {return ((d % 360) + 360) % 360;}
+    // Geocode using OpenStreetMap Nominatim (same backend as Python geopy) + Open-Meteo for IANA timezone
+    function geocodeCity(q) {
+      var nomUrl = "openstreetmap.org" + encodeURIComponent(q) + "&format=json&limit=1";
+      return fetch(nomUrl).then(function (r) {return r.json();}).then(function (arr) {
+        if (!arr || !arr.length) throw new Error("Location not found. Try 'City, State, Country'.");
+        var lat = parseFloat(arr[0].lat), lon = parseFloat(arr[0].lon), addr = arr[0].display_name;
+        var tzUrl = "open-meteo.com" + lat + "&longitude=" + lon + "&current=temperature_2m&timezone=auto";
+        return fetch(tzUrl).then(function (r2) {return r2.json();}).then(function (tzData) {
+          return {address: addr, lat: lat, lon: lon, tz: tzData.timezone || "UTC"};
+        });
       });
     }
-    function toJulianDay(year, month, day, utHour) {
-      if (month <= 2) {year -= 1; month += 12;}
-      var A = Math.floor(year / 100);
-      var B = 2 - A + Math.floor(A / 4);
-      return Math.floor(365.25 * (year + 4716)) + Math.floor(30.6001 * (month + 1)) + day + (utHour || 0) / 24 + B - 1524.5;
+    // Chitra Paksha (Lahiri) Ayanamsa matching Drik Panchang
+    function getLahiriAyanamsa(astroTime) {
+      var daysSinceJ2000 = astroTime.ut;
+      var centuries = daysSinceJ2000 / 36525.0;
+      return 23.853056 + (5029.0966 * centuries + 1.11113 * centuries * centuries) / 3600.0;
     }
-    function getSunriseJD(year, month, day, lat, lon) {
-      var jd0 = toJulianDay(year, month, day, 12) - lon / 360;
-      var n = jd0 - 2451545.0 + 0.0008;
-      var Jstar = n - lon / 360;
-      var M = norm360(357.5291 + 0.98560028 * Jstar);
-      var C = 1.9148 * Math.sin(M * RAD) + 0.0200 * Math.sin(2 * M * RAD) + 0.0003 * Math.sin(3 * M * RAD);
-      var lambda = norm360(M + C + 180 + 102.9372);
-      var Jtransit = 2451545.0 + Jstar + 0.0053 * Math.sin(M * RAD) - 0.0069 * Math.sin(2 * lambda * RAD);
-      var sinDecl = Math.sin(lambda * RAD) * Math.sin(23.4397 * RAD);
-      var cosDecl = Math.cos(Math.asin(sinDecl));
-      var cosOmega = (Math.sin(-0.833 * RAD) - Math.sin(lat * RAD) * sinDecl) / (Math.cos(lat * RAD) * cosDecl);
-      if (cosOmega < -1 || cosOmega > 1) return jd0 - 0.25;
-      return Jtransit - (Math.acos(cosOmega) / RAD) / 360;
-    }
-    function getPanchangAtJD(jd) {
-      var T = (jd - 2451545.0) / 36525.0;
-      var L0 = norm360(280.46646 + 36000.76983 * T + 0.0003032 * T * T);
-      var M = norm360(357.52911 + 35999.05029 * T - 0.0001537 * T * T);
-      var C = (1.914602 - 0.004817 * T) * Math.sin(M * RAD) + 0.019993 * Math.sin(2 * M * RAD);
-      var sunTrop = norm360(L0 + C);
-      var Lp = norm360(218.3164477 + 481267.88123421 * T - 0.0015786 * T * T);
-      var D = norm360(297.8501921 + 445267.1114034 * T - 0.0018819 * T * T);
-      var Mp = norm360(134.9633964 + 477198.8675055 * T + 0.0087414 * T * T);
-      var F = norm360(93.2720950 + 483202.0175233 * T - 0.0036539 * T * T);
-      var dL = 6.288774 * Math.sin(Mp * RAD) + 1.274027 * Math.sin((2 * D - Mp) * RAD) +
-        0.658314 * Math.sin(2 * D * RAD) + 0.213618 * Math.sin(2 * Mp * RAD) -
-        0.185116 * Math.sin(M * RAD) - 0.114332 * Math.sin(2 * F * RAD) +
-        0.058793 * Math.sin((2 * D - 2 * Mp) * RAD) + 0.057066 * Math.sin((2 * D - M - Mp) * RAD) +
-        0.053322 * Math.sin((2 * D + Mp) * RAD) + 0.045758 * Math.sin((2 * D - M) * RAD);
-      var moonTrop = norm360(Lp + dL);
-      var ayanamsa = 23.853056 + (50.290966 / 3600) * (jd - 2451545.0) / 365.25;
-      var sunSid = norm360(sunTrop - ayanamsa);
-      var moonSid = norm360(moonTrop - ayanamsa);
+    // True Sunrise & NASA JPL Sun/Moon Sidereal Longitudes via astronomy-engine
+    function getSunrisePanchang(y, m, d, observer) {
+      var utcMidnight = new Date(Date.UTC(y, m - 1, d, 0, 0, 0));
+      var localNoonApprox = new Date(utcMidnight.getTime() + (12 - observer.longitude / 15.0) * 3600000);
+      var searchStart = new Date(localNoonApprox.getTime() - 12 * 3600000);
+      var rise = Astronomy.SearchRiseSet(Astronomy.Body.Sun, observer, +1, searchStart, 1);
+      var astroTime = rise ? rise : Astronomy.MakeTime(new Date(localNoonApprox.getTime() - 6 * 3600000));
+      var sunEcl = Astronomy.SunPosition(astroTime).elon;
+      var moonEcl = Astronomy.EclipticGeoMoon(astroTime).lon;
+      var ayan = getLahiriAyanamsa(astroTime);
+      var sunSid = norm360(sunEcl - ayan);
+      var moonSid = norm360(moonEcl - ayan);
       var diff = norm360(moonSid - sunSid);
-      var tithiIdx = Math.floor(diff / 12.0);
-      var tithiNum = (tithiIdx % 15) + 1;
-      var nakIdx = Math.floor(moonSid / (360.0 / 27.0));
-      return {tithiName: TITHIS[tithiIdx], tithiNum: tithiNum, nakshatra: NAKSHATRAS[nakIdx]};
+      var tIdx = Math.floor(diff / 12.0);
+      var nIdx = Math.floor(moonSid / (360.0 / 27.0));
+      var sunriseLocal = astroTime.date.toLocaleTimeString("en-US", {hour: "2-digit", minute: "2-digit"});
+      return {tithi: TITHIS[tIdx], tNum: (tIdx % 15) + 1, nak: NAKSHATRAS[nIdx], sunrise: sunriseLocal};
     }
-    var currentRows = [];
-    var currentAddress = "";
     function loadDates() {
-      var statusEl = document.getElementById("status");
-      statusEl.textContent = "Calculating Drik Panchang dates...";
+      var st = document.getElementById("status");
+      if (typeof Astronomy === "undefined") {
+        st.textContent = "Error: astronomy-engine failed to load. Check internet connection.";
+        return;
+      }
+      st.textContent = "Calculating NASA JPL Drik Panchang dates...";
       var city = document.getElementById("city").value.trim();
       var days = Number(document.getElementById("days").value);
       var month = Number(document.getElementById("month").value);
@@ -468,47 +423,40 @@
       var tithi = document.getElementById("tithi").value;
       var useBday = month !== 0;
       geocodeCity(city).then(function (loc) {
-        if (!loc) {
-          statusEl.textContent = "Location not found. Try 'Irvine, CA, USA'.";
-          return;
-        }
+        var observer = new Astronomy.Observer(loc.lat, loc.lon, 0);
         var nowStr = new Date().toLocaleDateString("en-CA", {timeZone: loc.tz});
-        var parts = nowStr.split("-").map(Number);
-        var baseUTC = Date.UTC(parts[0], parts[1] - 1, parts[2]);
+        var pts = nowStr.split("-").map(Number);
+        var base = Date.UTC(pts[0], pts[1] - 1, pts[2]);
         var rows = [];
         for (var i = 0; i <= days; i++) {
-          var dt = new Date(baseUTC + i * 86400000);
-          var y = dt.getUTCFullYear();
-          var m = dt.getUTCMonth() + 1;
-          var d = dt.getUTCDate();
-          var weekday = dt.getUTCDay();
-          var p = getPanchangAtJD(getSunriseJD(y, m, d, loc.lat, loc.lon));
-          var reasons = [];
-          if (weekday === 0 && p.tithiNum === 7) reasons.push("Sunday + Saptami Tithi");
-          if (weekday === 5 && (p.tithiNum === 1 || p.tithiNum === 6 || p.tithiNum === 11)) reasons.push("Friday + Nanda Tithi (" + p.tithiName + ")");
-          if (weekday === 0 && (p.nakshatra === "Bharani" || p.nakshatra === "Krittika" || p.nakshatra === "Magha")) reasons.push("Sunday + " + p.nakshatra + " Nakshatra");
-          if (useBday && m === month && d === day) reasons.push("Gregorian Birthday");
-          if (nak !== "None" && p.nakshatra === nak) reasons.push("Janma Nakshatra (" + nak + ")");
-          if (tithi !== "None" && p.tithiName === tithi) reasons.push("Janma Tithi (" + tithi + ")");
-          if (reasons.length > 0) {
-            var isoDate = y + "-" + String(m).padStart(2, "0") + "-" + String(d).padStart(2, "0");
-            var drikDate = String(d).padStart(2, "0") + "/" + String(m).padStart(2, "0") + "/" + y;
-            var dayName = dt.toLocaleDateString("en-US", {weekday: "long", timeZone: "UTC"});
-            var drikUrl = "drikpanchang.com" + drikDate;
-            rows.push({date: isoDate, day: dayName, tithi: p.tithiName, nakshatra: p.nakshatra, reason: reasons.join(" & "), url: drikUrl});
+          var dt = new Date(base + i * 86400000);
+          var y = dt.getUTCFullYear(), m = dt.getUTCMonth() + 1, d = dt.getUTCDate(), wd = dt.getUTCDay();
+          var p = getSunrisePanchang(y, m, d, observer);
+          var r = [];
+          if (wd === 0 && p.tNum === 7) r.push("Sunday + Saptami Tithi");
+          if (wd === 5 && (p.tNum === 1 || p.tNum === 6 || p.tNum === 11)) r.push("Friday + Nanda Tithi (" + p.tithi + ")");
+          if (wd === 0 && (p.nak === "Bharani" || p.nak === "Krittika" || p.nak === "Magha")) r.push("Sunday + " + p.nak + " Nakshatra");
+          if (useBday && m === month && d === day) r.push("Gregorian Birthday");
+          if (nak !== "None" && p.nak === nak) r.push("Janma Nakshatra (" + nak + ")");
+          if (tithi !== "None" && p.tithi === tithi) r.push("Janma Tithi (" + tithi + ")");
+          if (r.length) {
+            var iso = y + "-" + String(m).padStart(2, "0") + "-" + String(d).padStart(2, "0");
+            var dd = String(d).padStart(2, "0") + "/" + String(m).padStart(2, "0") + "/" + y;
+            var u = "drikpanchang.com" + dd;
+            rows.push({date: iso, day: dt.toLocaleDateString("en-US", {weekday: "long", timeZone: "UTC"}), tithi: p.tithi, nak: p.nak, reason: r.join(" & "), url: u});
           }
         }
         currentRows = rows;
         currentAddress = loc.address;
-        statusEl.textContent = "📍 " + loc.address + " (" + loc.tz + ") — " + rows.length + " restricted dates from " + nowStr;
-        document.getElementById("resultsBody").innerHTML = rows.map(function (r) {
-          return "" + r.date + "" + r.day + "" + r.tithi + "" + r.nakshatra + "" + r.reason + "Drik Panchang ↗";
+        st.textContent = "📍 " + loc.address + " (" + loc.tz + ") — " + rows.length + " restricted dates from " + nowStr;
+        document.getElementById("resultsBody").innerHTML = rows.map(function (x) {
+          return "" + x.date + "" + x.day + "" + x.tithi + "" + x.nak + "" + x.reason + "Drik Panchang ↗";
         }).join("");
         var qs = "city=" + encodeURIComponent(city) + "&days=365&use_bday=" + useBday + "&month=" + (useBday ? month : 1) + "&day=" + day + "&nak=" + encodeURIComponent(nak) + "&tithi=" + encodeURIComponent(tithi);
         document.getElementById("feedUrl").textContent = window.location.origin + "/calendar.ics?" + qs;
         document.getElementById("syncCard").style.display = "block";
-      }).catch(function (err) {
-        statusEl.textContent = "Error: " + err.message;
+      }).catch(function (e) {
+        st.textContent = "Error: " + e.message;
       });
     }
     function copyUrl() {
@@ -518,16 +466,14 @@
     function downloadIcs() {
       var lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Tarpana Calendar//EN", "CALSCALE:GREGORIAN"];
       for (var i = 0; i < currentRows.length; i++) {
-        var r = currentRows[i];
-        var dtStart = r.date.replace(/-/g, "");
-        var nextDay = new Date(Date.parse(r.date + "T00:00:00Z") + 86400000).toISOString().slice(0, 10).replace(/-/g, "");
-        lines.push("BEGIN:VEVENT", "UID:tarpana-" + dtStart + "@pages.dev", "DTSTART;VALUE=DATE:" + dtStart, "DTEND;VALUE=DATE:" + nextDay, "SUMMARY:Avoid Sesame Tarpana (" + r.reason + ")", "DESCRIPTION:Location: " + currentAddress + "\nTithi: " + r.tithi + "\nNakshatra: " + r.nakshatra, "END:VEVENT");
+        var r = currentRows[i], s = r.date.replace(/-/g, "");
+        var n = new Date(Date.parse(r.date + "T00:00:00Z") + 86400000).toISOString().slice(0, 10).replace(/-/g, "");
+        lines.push("BEGIN:VEVENT", "UID:tarpana-" + s + "@pages.dev", "DTSTART;VALUE=DATE:" + s, "DTEND;VALUE=DATE:" + n, "SUMMARY:Avoid Sesame Tarpana (" + r.reason + ")", "DESCRIPTION:Location: " + currentAddress + "\nTithi: " + r.tithi + "\nNakshatra: " + r.nak, "END:VEVENT");
       }
       lines.push("END:VCALENDAR");
-      var blob = new Blob([lines.join("\r\n")], {type: "text/calendar"});
       var a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
+      a.href = URL.createObjectURL(new Blob([lines.join("\r\n")], {type: "text/calendar"}));
       a.download = "tarpana_restricted.ics";
       a.click();
     }
-    loadDates();
+    window.onload = loadDates;
