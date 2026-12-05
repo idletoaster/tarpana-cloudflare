@@ -1,7 +1,8 @@
 # Tarpana Restriction Calendar
 
 A PWA that finds the dates on which **sesame (tila) tarpana should be avoided**, using
-Drik Ganita Panchang (tithi + nakshatra at sunrise).
+Drik Ganita Panchang (tithi + nakshatra at sunrise) — and, in a second view, the
+**auspicious and special days** of the vedic calendar.
 
 Live site: **https://tarpana.projectlock.work** (Cloudflare Pages: `https://tarpana-cloudflare.pages.dev`)
 
@@ -9,16 +10,19 @@ Live site: **https://tarpana.projectlock.work** (Cloudflare Pages: `https://tarp
 
 ## What it does
 
-1. You enter a **city** (plus optional birth month/day, Janma Nakshatra and Janma Tithi).
-2. The app geocodes the city (Open-Meteo geocoding API) and computes the **tithi** and
-   **nakshatra at sunrise** for every day in the selected lookahead window.
-3. A day is flagged as restricted when it is:
+1. You enter a **city** (plus optional Gregorian birth month/day).
+2. The app geocodes the city (Open-Meteo geocoding API) and computes, for every day in the
+   selected lookahead window, the **tithi, nakshatra, yoga, lunar month (masa)** and the
+   special events of that day — all **at sunrise in the selected city**.
+3. **Restricted days** (the 🚫 view) are flagged when:
    - **Sunday + Saptami Tithi**
    - **Friday + Nanda Tithi** (Pratipada / Shashthi / Ekadashi)
    - **Sunday + Bharani / Krittika / Magha** Nakshatra
    - your **Gregorian birthday** (optional)
+   - **Vyatipata yoga**
+   - your **vedic birthday** (same lunar month + same tithi as your birth)
 
-   These are exactly the four restrictions listed by the source,
+   The first four are exactly the restrictions listed by the source,
    [vedicastrologer.org/tarpana](https://www.vedicastrologer.org/tarpana/)
    ("Tarpana with water containing sesame seeds should not be performed: on a
    Sunday that has saptami tithi, on a Friday that has a nanda tithi, on a
@@ -29,9 +33,27 @@ Live site: **https://tarpana.projectlock.work** (Cloudflare Pages: `https://tarp
    The source does **not** mention the Janma Nakshatra or the Janma Tithi, so
    those two filters are **disabled** (commented out in `index.html`,
    `app.js` and `_worker.js`) and can be restored at any time.
-4. You get a results table with a "Drik Panchang ↗" verification link per date, plus:
-   - a **live auto-sync feed URL** (`/calendar.ics`) for Google Calendar / Apple Calendar
-   - a **one-time `.ics` download**
+4. **Auspicious / special days** (the ✨ view) list the **Amavasya, Purnima, the day of a
+   Sankranti, the Pitri Paksha** and **any eclipse that is actually visible from the chosen
+   place**.
+5. You get a results table with a "Drik Panchang ↗" verification link per date, plus:
+   - a **live auto-sync feed URL** for Google Calendar / Apple Calendar
+     - `/calendar.ics` → the restricted days
+     - `/auspicious.ics` → the auspicious / special days
+   - a **one-time `.ics` download** for either list
+
+## Vedic birthday (Janma)
+
+The app can compute the **masa and tithi of your birth**:
+
+- enter the date, the time and the place of birth → the app derives the lunar month and
+  the tithi of that instant (the tithi is unambiguous: it is the one running at that
+  exact instant).
+- Only the **derived** values (`masa` + `tithi`) are stored in `localStorage` and put into
+  the feed URL. **Your date of birth, time and birthplace are never stored and never sent
+  to any server.**
+- Every year the app then marks the day on which that same tithi falls in that same lunar
+  month, with the reason **“Janma Tithi — Kartika Amavasya”** (masa + tithi).
 
 ## Theme
 
@@ -51,19 +73,44 @@ The app ships with a **warm dark theme by default** and a **light theme**, switc
 
 | File | Role |
 |---|---|
-| `index.html` | the page (loads `app.js`; the only inline script sets the theme before paint) |
-| `app.js` | client logic: geocoding, panchang maths, table, ICS download |
-| `_worker.js` | Cloudflare Pages Worker (advanced mode) serving `/calendar.ics` |
+| `index.html` | the page (loads `app.js` as an ES module; the only inline script sets the theme before paint) |
+| `app.js` | client logic: geocoding, table, view switch, Janma card, ICS download |
+| `js/astro-core.js` | **the single source of truth** for every calculation (see below) |
+| `js/eclipse-data.js` | bundled NASA/Espenak eclipse catalogue 2001–2100 (small, static) |
+| `_worker.js` | Cloudflare Pages Worker (advanced mode) serving `/calendar.ics` and `/auspicious.ics` |
 | `sw.js` | service worker (network-first, offline fallback) |
 | `manifest.json`, `icon.svg` | PWA manifest and icon |
 
 **No build step, no npm dependencies, no third-party runtime dependency.**
-`app.js` and `_worker.js` implement the *same* panchang maths, so the table on the page and
-the subscribed calendar feed always agree.
+`app.js` and `_worker.js` both import `js/astro-core.js`, so the table on the page and
+the subscribed calendar feeds always agree — the maths exists exactly once.
+
+### `js/astro-core.js`
+
+Everything is *computed*, nothing is looked up (except the eclipse catalogue):
+
+- **Tithi / nakshatra / yoga** — sidereal longitudes of Sun and Moon (Lahiri ayanamsa),
+  evaluated at sunrise in the selected city. The yoga uses Drik's own rule
+  `floor((λ_moon + λ_sun) / (360/27)) mod 27 + 1` (validated against 166 Drik days).
+- **Lunar months** — Amanta months run new moon → new moon, Purnimanta months
+  Purnima → Purnima; a month begins at the **sunrise after** the relevant new/full moon and
+  is named after the sidereal rashi the Sun enters during it. Two consecutive months with
+  the same ingress → the second one is the **Adhika masa**; the name the year skips is the
+  **Kshaya masa**.
+- **Sankranti** — solved as a *sidereal* solar ingress (`λ_sun_sidereal = 30k`).
+- **Pitri Paksha** — from the Mahalaya Amavasya (the Amavasya of the Krishna paksha of the
+  Ashwin month) to the following Purnima.
+- **Janma** — the masa + tithi of a birth instant and the yearly recurrence of that tithi.
+- **Eclipses** — the global catalogue decides *when*; the geography (the point of greatest
+  eclipse, the path width, the sub-solar point) and the Sun's/Moon's altitude decide
+  *whether it is visible from the chosen place*.
+
+The module was validated against Drik Panchang's own 2026 day-panchang data (tithi,
+nakshatra, amanta and purnimanta month names, sankranti dates: **90/90 days match**).
 
 ## Deploying
 
-`index.html` loads `/app.js?v=3` and `sw.js` holds the same version in `APP_VERSION`.
+`index.html` loads `/app.js?v=4` and `sw.js` holds the same version in `APP_VERSION`.
 Cloudflare serves `/app.js` with `max-age=14400`, so a browser could otherwise pair a
 fresh `index.html` with a stale `app.js` after a deploy and break the app (the service
 worker therefore also revalidates every request with `cache: "no-cache"`).

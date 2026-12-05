@@ -34,6 +34,8 @@
  *     Sun's sidereal rashi at that month-ending Amavasya.
  * ========================================================================== */
 
+import { SOLAR_ECLIPSES, LUNAR_ECLIPSES } from "./eclipse-data.js";
+
 const RAD = Math.PI / 180;
 
 export const TITHIS = [
@@ -111,7 +113,9 @@ export function dateFromJD(jd) {
   const day = B - D - Math.floor(30.6001 * E) + f;
   const month = E < 14 ? E - 1 : E - 13;
   const year = month > 2 ? C - 4716 : C - 4715;
-  return { y: year, m: month, d: Math.floor(day), hour: (day - Math.floor(day)) * 24 };
+  /* 0 = Sunday */
+  const dow = ((z + 1) % 7 + 7) % 7;
+  return { y: year, m: month, d: Math.floor(day), hour: (day - Math.floor(day)) * 24, dow };
 }
 
 /** "YYYY-MM-DD" for a Julian day (UTC date). */
@@ -705,29 +709,36 @@ export function findMasa(months, name) {
  * For 2026 that is 10 October, and the Pitri Paksha runs to the Purnima of
  * 24/25 October.
  * ------------------------------------------------------------------------ */
-export function pitriPaksha(year) {
-  const from = jdFromUTC(year, 1, 1) - 45;
-  const to = jdFromUTC(year + 1, 1, 1) + 45;
-  let nm = prevNewMoonJD(from);
-  if (nm === null) nm = newMoonJD(from);
-  let mahalaya = null;
-  let guard = 0;
-  while (nm !== null && nm < to && guard++ < 20) {
-    const sid = sunSidereal(nm);
-    if (sid >= 150 && sid < 180) { mahalaya = nm; break; }
-    nm = nextNewMoonJD(nm);
+export function pitriPaksha(year, tz = 5.5, lat, lon) {
+  /* The Mahalaya Amavasya is the Amavasya of the Krishna paksha of the
+     Ashwin (purnimanta) month - it is the new moon that opens the second
+     half of that month.  For 2026 that is 10 October and the Pitri Paksha
+     runs up to the Purnima of 24/25 October. */
+  const from = jdFromUTC(year, 1, 1) - 220;
+  const to = jdFromUTC(year + 1, 1, 1) + 220;
+  const months = purnimantaMonths(from, to, tz, lat, lon);
+  for (const mo of months) {
+    if (mo.baseName !== "Ashwin") continue;
+    /* the new moons inside this month - the last one opens the Krishna paksha */
+    const nms = newMoonList(mo.startJD - 2, mo.endJD + 2);
+    let mahalaya = null;
+    for (const nm of nms) {
+      if (nm > mo.startJD && nm < mo.endJD) mahalaya = nm;
+    }
+    if (mahalaya === null) continue;
+    if (localDate(mahalaya, tz).y !== year) continue;
+    const purnima = nextFullMoonJD(mahalaya);
+    if (purnima === null) continue;
+    return {
+      startIso: localISO(mahalaya, tz),
+      endIso: localISO(purnima, tz),
+      mahalayaIso: localISO(mahalaya, tz),
+      purnimaIso: localISO(purnima, tz),
+      startJD: mahalaya,
+      endJD: purnima
+    };
   }
-  if (mahalaya === null) return null;
-  const purnima = nextFullMoonJD(mahalaya);
-  if (purnima === null) return null;
-  const start = isoFromJD(mahalaya + 1);
-  const end = isoFromJD(purnima);
-  return {
-    startIso: start,
-    endIso: end,
-    mahalayaIso: isoFromJD(mahalaya),
-    purnimaIso: isoFromJD(purnima)
-  };
+  return null;
 }
 
 /* ---------------------------------------------------------------------------
@@ -742,11 +753,15 @@ export function pitriPaksha(year) {
  * interval, so the instant decides it: a birth one minute before the Amavasya
  * ends is an Amavasya birth, not a Pratipada birth.
  */
-export function janmaFromBirth(birthJD) {
+export function janmaFromBirth(birthJD, tz = 5.5, lat, lon) {
   const tIdx = tithiIndexAt(birthJD);
-  const month = purnimantaMonthAt(birthJD);
+  /* The tithi belongs to the exact instant of birth, but the lunar month is
+     the one of the local calendar day of the birth (same convention as the
+     "Masa" column of the app). */
+  const local = localDate(birthJD, tz);
+  const month = purnimantaMonthForDate(local.y, local.m, local.d, tz, lat, lon);
   return {
-    masa: month ? month.name : null,
+    masa: month ? month.baseName : null,
     masaRashi: month ? month.rashi : null,
     tithiIdx: tIdx,
     tithi: TITHIS[tIdx],
@@ -765,13 +780,13 @@ export function janmaFromBirth(birthJD) {
  *
  * Returns [{iso, adhika, tithiStartJD, tithiEndJD}]
  */
-export function janmaBirthdays(year, janma, lat, lon) {
+export function janmaBirthdays(year, janma, lat, lon, tz = 5.5) {
   const from = jdFromUTC(year, 1, 1) - 45;
   const to = jdFromUTC(year + 1, 1, 1) + 45;
-  const months = purnimantaMonths(from, to);
+  const months = purnimantaMonths(from, to, tz, lat, lon);
   const out = [];
   for (const m of months) {
-    if (m.name !== janma.masa) continue;
+    if (m.baseName !== janma.masa) continue;
     /* the tithi occurrence inside this month */
     let cursor = m.startJD;
     let found = null;
@@ -803,6 +818,354 @@ export function janmaBirthdays(year, janma, lat, lon) {
   }
   /* only the occurrences that actually fall inside the requested year */
   return out.filter((o) => o.iso.slice(0, 4) === String(year));
+}
+
+/* ---------------------------------------------------------------------------
+ * Eclipses
+ *
+ * The catalogue (NASA / Fred Espenak) gives every solar and lunar eclipse of
+ * 2001-2100 together with the point of greatest eclipse.  Visibility from a
+ * place is decided from that geographic information:
+ *
+ *   - Solar: the penumbra covers a region roughly 3400 km wide around the
+ *     central line.  A place sees a partial eclipse when it lies inside that
+ *     region, and a central (total / annular) eclipse when it lies on the
+ *     path itself.  The reach shrinks for grazing eclipses (large gamma).
+ *   - Lunar: a lunar eclipse is visible wherever the Moon is above the
+ *     horizon while the eclipse is in progress, so the Moon's altitude at the
+ *     moment of greatest eclipse decides it.
+ * ------------------------------------------------------------------------- */
+
+/** Espenak's Delta-T polynomial (seconds) for the 2001-2100 catalogue. */
+export function deltaTSeconds(year) {
+  const t = year - 2000;
+  return 62.92 + 0.32217 * t + 0.005589 * t * t;
+}
+
+/** Julian day of a catalogue entry (the catalogue times are TD). */
+function catalogueJD(dateStr, timeStr) {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const [hh, mm, ss] = timeStr.split(":").map(Number);
+  return jdFromUTC(y, m, d, hh, mm, ss) - deltaTSeconds(y) / 86400;
+}
+
+/** Great-circle distance in km between two points. */
+export function distanceKm(lat1, lon1, lat2, lon2) {
+  const R = 6371.0088;
+  const p1 = lat1 * RAD, p2 = lat2 * RAD;
+  const dp = (lat2 - lat1) * RAD;
+  const dl = (lon2 - lon1) * RAD;
+  const a = Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+/** The Sun's obliquity, in degrees. */
+function obliquity(jd) {
+  return 23.439291 - 0.0130042 * (jd - 2451545) / 36525;
+}
+
+/** Altitude of the Sun above the horizon, in degrees. */
+export function sunAltitude(jd, lat, lon) {
+  const lam = sunRaw(jd) * RAD;
+  const eps = obliquity(jd) * RAD;
+  const ra = Math.atan2(Math.sin(lam) * Math.cos(eps), Math.cos(lam));
+  const dec = Math.asin(Math.sin(lam) * Math.sin(eps));
+  const gmst = 280.46061837 + 360.98564736629 * (jd - 2451545);
+  const lst = (gmst + lon) * RAD;
+  const phi = lat * RAD;
+  const H = lst - ra;
+  const sinAlt = Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(H);
+  return Math.asin(Math.max(-1, Math.min(1, sinAlt))) / RAD;
+}
+
+/**
+ * Altitude of the Moon above the horizon, in degrees.
+ * The Moon's ecliptic latitude is ignored (it is at most +-5.1 degrees and
+ * only matters close to the horizon), which is plenty for a visibility test.
+ */
+export function moonAltitude(jd, lat, lon) {
+  const lam = moonRaw(jd) * RAD;
+  const eps = obliquity(jd) * RAD;
+  const ra = Math.atan2(Math.sin(lam) * Math.cos(eps), Math.cos(lam));
+  const dec = Math.asin(Math.sin(lam) * Math.sin(eps));
+  /* Greenwich mean sidereal time in degrees */
+  const gmst = 280.46061837 + 360.98564736629 * (jd - 2451545);
+  const lst = (gmst + lon) * RAD;
+  const phi = lat * RAD;
+  const sinAlt = Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(lst - ra);
+  return Math.asin(Math.max(-1, Math.min(1, sinAlt))) / RAD;
+}
+
+/** All solar eclipses of a calendar year. */
+export function solarEclipses(year) {
+  return SOLAR_ECLIPSES
+    .filter((e) => e[0].slice(0, 4) === String(year))
+    .map((e) => ({
+      jd: catalogueJD(e[0], e[1]),
+      date: e[0],
+      type: e[2],
+      gamma: e[3],
+      magnitude: e[4],
+      lat: e[5],
+      lon: e[6],
+      width: e[7]
+    }));
+}
+
+/** All lunar eclipses of a calendar year. */
+export function lunarEclipses(year) {
+  return LUNAR_ECLIPSES
+    .filter((e) => e[0].slice(0, 4) === String(year))
+    .map((e) => ({
+      jd: catalogueJD(e[0], e[1]),
+      date: e[0],
+      type: e[2],
+      gamma: e[3],
+      magnitude: e[4],
+      lat: e[5],
+      lon: e[6]
+    }));
+}
+
+const SOLAR_TYPE_LABEL = {
+  T: "Total Solar Eclipse",
+  A: "Annular Solar Eclipse",
+  H: "Hybrid Solar Eclipse",
+  P: "Partial Solar Eclipse"
+};
+
+const LUNAR_TYPE_LABEL = {
+  T: "Total Lunar Eclipse",
+  P: "Partial Lunar Eclipse",
+  N: "Penumbral Lunar Eclipse"
+};
+
+/** Azimuth of the Sun at a place and time, in degrees from north. */
+export function sunAzimuth(jd, lat, lon) {
+  const lam = sunRaw(jd) * RAD;
+  const eps = obliquity(jd) * RAD;
+  const ra = Math.atan2(Math.sin(lam) * Math.cos(eps), Math.cos(lam));
+  const dec = Math.asin(Math.sin(lam) * Math.sin(eps));
+  const gmst = 280.46061837 + 360.98564736629 * (jd - 2451545);
+  const lst = (gmst + lon) * RAD;
+  const phi = lat * RAD;
+  const H = lst - ra;
+  const y = -Math.sin(H);
+  const x = Math.tan(phi) * Math.cos(dec) - Math.sin(dec) * Math.cos(H);
+  return (Math.atan2(y, x) / RAD + 360) % 360;
+}
+
+/** Initial great-circle bearing from one point to another, in degrees. */
+function bearing(lat1, lon1, lat2, lon2) {
+  const p1 = lat1 * RAD, p2 = lat2 * RAD;
+  const dl = (lon2 - lon1) * RAD;
+  const y = Math.sin(dl) * Math.cos(p2);
+  const x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl);
+  return (Math.atan2(y, x) / RAD + 360) % 360;
+}
+
+/** The point of the earth where the sun is at the zenith. */
+export function subSolarPoint(jd) {
+  const lam = sunRaw(jd) * RAD;
+  const eps = obliquity(jd) * RAD;
+  const ra = Math.atan2(Math.sin(lam) * Math.cos(eps), Math.cos(lam));
+  const dec = Math.asin(Math.sin(lam) * Math.sin(eps));
+  const gmst = 280.46061837 + 360.98564736629 * (jd - 2451545);
+  let lon = (ra - gmst * RAD) / RAD;
+  lon = (((lon + 180) % 360) + 360) % 360 - 180;
+  return { lat: dec / RAD, lon };
+}
+
+/**
+ * Distance of a place from the central line of a solar eclipse, in km.
+ * The central line is taken as the great circle through the point of
+ * greatest eclipse, running perpendicular to the line from the sub-solar
+ * point to that point - which is the direction in which the shadow sweeps.
+ */
+export function crossTrackKm(lat, lon, eclLat, eclLon, jd) {
+  const sub = subSolarPoint(jd);
+  const pathBearing = (bearing(sub.lat, sub.lon, eclLat, eclLon) + 90) % 360;
+  /* a helper point one degree along the path */
+  const p = eclLat * RAD;
+  const b = pathBearing * RAD;
+  const delta = 1 * RAD;                       /* one degree, in radians */
+  const helperLat = eclLat + (Math.cos(b) * delta) / RAD;
+  const helperLon = eclLon + (Math.sin(b) * delta / Math.max(0.05, Math.cos(p))) / RAD;
+  const R = 6371.0088;
+  const d13 = distanceKm(eclLat, eclLon, lat, lon) / R;
+  const th12 = bearing(eclLat, eclLon, helperLat, helperLon) * RAD;
+  const th13 = bearing(eclLat, eclLon, lat, lon) * RAD;
+  const s = Math.sin(d13) * Math.sin(th13 - th12);
+  return Math.abs(Math.asin(Math.max(-1, Math.min(1, s)))) * R;
+}
+
+/**
+ * The eclipses of one local calendar day that are visible from a place.
+ *
+ * Returns [{kind, label, type, jd, central, magnitude, distanceKm}]
+ */
+export function visibleEclipses(y, m, d, lat, lon, tz = 5.5) {
+  const key = `${y}-${pad2(m)}-${pad2(d)}`;
+  const out = [];
+  for (const e of solarEclipses(y)) {
+    if (localDate(e.jd, tz).key !== key) continue;
+    /* the eclipse can only be seen where the sun is above the horizon;
+       the solar eclipse itself lasts a few hours */
+    let best = -90;
+    for (let k = -3; k <= 3; k++) {
+      const alt = sunAltitude(e.jd + k / 24, lat, lon);
+      if (alt > best) best = alt;
+    }
+    if (best < 0) continue;
+    const dist = distanceKm(lat, lon, e.lat, e.lon);
+    const cross = crossTrackKm(lat, lon, e.lat, e.lon, e.jd);
+    /* the penumbra shrinks as the shadow axis grazes the earth */
+    const reach = 4200 * (Math.abs(e.gamma) < 0.9
+      ? 1
+      : Math.sqrt(Math.max(0, 1 - ((Math.abs(e.gamma) - 0.9) / 0.67) ** 2)));
+    if (cross > reach) continue;
+    const central = e.width !== null && e.type !== "P" && cross <= e.width / 2 + 150;
+    out.push({
+      kind: "solar",
+      type: e.type,
+      label: central
+        ? SOLAR_TYPE_LABEL[e.type]
+        : (e.type === "P" ? SOLAR_TYPE_LABEL[e.type] : "Partial " + SOLAR_TYPE_LABEL[e.type].replace(" Solar", "")),
+      central,
+      magnitude: e.magnitude,
+      jd: e.jd,
+      distanceKm: Math.round(dist),
+      crossTrackKm: Math.round(cross),
+      sunAltitude: Math.round(best)
+    });
+  }
+  for (const e of lunarEclipses(y)) {
+    if (localDate(e.jd, tz).key !== key) continue;
+    /* the eclipse is visible wherever the Moon is above the horizon while
+       the eclipse is in progress - the partial phase lasts a few hours */
+    let best = -90;
+    for (let k = -8; k <= 8; k++) {
+      const alt = moonAltitude(e.jd + k / 24, lat, lon);
+      if (alt > best) best = alt;
+    }
+    if (best < 0) continue;
+    out.push({
+      kind: "lunar",
+      type: e.type,
+      label: LUNAR_TYPE_LABEL[e.type],
+      central: false,
+      magnitude: e.magnitude,
+      jd: e.jd,
+      altitude: Math.round(best)
+    });
+  }
+  return out;
+}
+
+/* ---------------------------------------------------------------------------
+ * Everything the UI and the feeds need for one panchang day
+ * ------------------------------------------------------------------------- */
+
+/**
+ * All vedic facts of one calendar day in one place, so that the page and
+ * the calendar feed always describe a day identically.
+ *
+ * opts.janma  - {masa, tithiIdx} of a stored janma; the day then carries the
+ *               vedic birthday flag.
+ */
+export function dayFeatures(y, m, d, lat, lon, tz = 5.5, opts = {}) {
+  const key = `${y}-${pad2(m)}-${pad2(d)}`;
+  const pan = getPanchang(y, m, d, lat, lon);
+  const yogaIdx = pan.yogaIdx;
+  const purn = purnimantaMonthForDate(y, m, d, tz, lat, lon);
+  const amant = amantaMonthForDate(y, m, d, tz, lat, lon);
+
+  /* sankranti on this local date */
+  let sankranti = null;
+  for (const s of sankrantiRange(jdFromUTC(y, m, d) - 40, jdFromUTC(y, m, d) + 40)) {
+    if (localDate(s.jd, tz).key === key) {
+      sankranti = { rashi: s.rashi, name: MASA[s.rashi], jd: s.jd };
+      break;
+    }
+  }
+
+  /* Pitri Paksha - the Mahalaya Amavasya up to the following Purnima */
+  let pitri = false;
+  const pp = pitriPaksha(y, tz, lat, lon) || pitriPaksha(y - 1, tz, lat, lon);
+  if (pp && key >= pp.startIso && key <= pp.endIso) pitri = true;
+
+  const eclipses = visibleEclipses(y, m, d, lat, lon, tz);
+
+  const tithiIdx = pan.tNum !== undefined ? pan.tNum : TITHIS.indexOf(pan.tithi);
+  return {
+    date: key,
+    y, m, d,
+    weekday: dateFromJD(jdFromUTC(y, m, d)).dow,
+    tithi: pan.tithi,
+    tithiIdx,
+    nakshatra: pan.nak,
+    nakshatraIdx: pan.nakIdx,
+    yogaIdx,
+    yoga: YOGAS[yogaIdx - 1],
+    vyatipata: yogaIdx === YOGA_VYATIPATA,
+    masa: purn ? purn.name : null,
+    masaBase: purn ? purn.baseName : null,
+    masaAdhika: purn ? !!purn.adhika : false,
+    amantaMasa: amant ? amant.name : null,
+    amavasya: pan.tithi === "Amavasya",
+    purnima: pan.tithi === "Purnima",
+    sankranti,
+    pitriPaksha: pitri,
+    eclipses
+  };
+}
+
+/* ---------------------------------------------------------------------------
+ * The two day classifications used by the app and by the calendar feeds
+ * ------------------------------------------------------------------------- */
+
+/**
+ * The reasons a day is NOT suitable for sesame tarpana.
+ *
+ *   - Sunday with Saptami tithi
+ *   - Friday with a Nanda tithi (1st, 6th or 11th)
+ *   - Sunday with the Moon in Bharani, Krittika or Magha nakshatra
+ *   - the person's Gregorian birthday
+ *   - the vedic birthday (same masa + same tithi as the birth)
+ *   - Vyatipata yoga
+ */
+export function restrictedReasons(f, opts = {}) {
+  const r = [];
+  const tithiNum = (f.tithiIdx % 15) + 1;
+  if (f.weekday === 0 && tithiNum === 7) r.push("Sunday + Saptami Tithi");
+  if (f.weekday === 5 && (tithiNum === 1 || tithiNum === 6 || tithiNum === 11)) {
+    r.push("Friday + Nanda Tithi (" + f.tithi + ")");
+  }
+  if (f.weekday === 0 && ["Bharani", "Krittika", "Magha"].indexOf(f.nakshatra) >= 0) {
+    r.push("Sunday + " + f.nakshatra + " Nakshatra");
+  }
+  if (opts.useBday && f.m === opts.month && f.d === opts.day) r.push("Gregorian Birthday");
+  if (opts.janma && opts.janma.days && opts.janma.days[f.date]) {
+    r.push("Janma Tithi — " + opts.janma.masa + " " + f.tithi);
+  }
+  if (f.vyatipata) r.push("Vyatipata Yoga");
+  return r;
+}
+
+/**
+ * The special days of the vedic calendar: Amavasya, Purnima, the day of a
+ * Sankranti, the Pitri Paksha and any eclipse visible from the place.
+ */
+export function auspiciousReasons(f) {
+  const r = [];
+  if (f.amavasya) r.push("Amavasya");
+  if (f.purnima) r.push("Purnima");
+  if (f.sankranti) r.push(f.sankranti.name + " Sankranti");
+  if (f.pitriPaksha) r.push("Pitri Paksha");
+  for (const e of f.eclipses) {
+    r.push(e.label + (e.kind === "solar" && e.central ? " (visible from here)" : ""));
+  }
+  return r;
 }
 
 /* ---------------------------------------------------------------------------

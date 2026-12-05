@@ -348,6 +348,80 @@
         margin: 8px 0 0 auto;
       }
     }
+
+    /* --- view switch (restricted / auspicious) ------------------------- */
+    .view-switch {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+
+    .view-switch button {
+      width: auto;
+      margin: 0;
+      padding: 8px 16px;
+      border-radius: 999px;
+      background: var(--secondary-bg);
+      color: var(--secondary-text);
+      border: 1px solid var(--secondary-border);
+      font-size: 0.88rem;
+      font-weight: 600;
+    }
+
+    .view-switch button.active {
+      background: var(--btn-grad);
+      color: var(--btn-text);
+      border-color: transparent;
+    }
+
+    .view-note {
+      font-size: 0.86rem;
+      color: var(--muted);
+      margin: 0 0 12px;
+    }
+
+    /* --- janma card ---------------------------------------------------- */
+    .janma-head {
+      font-weight: 700;
+      color: var(--heading);
+      margin-bottom: 10px;
+    }
+
+    .janma-grid {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 6px 14px;
+      font-size: 0.9rem;
+      margin-bottom: 10px;
+    }
+
+    .janma-grid span {
+      color: var(--muted);
+    }
+
+    .janma-note {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+
+    button.small-btn {
+      width: auto;
+      display: inline-block;
+      margin: 0 8px 0 0;
+      padding: 7px 14px;
+      font-size: 0.84rem;
+      background: var(--secondary-bg);
+      color: var(--secondary-text);
+      border: 1px solid var(--secondary-border);
+    }
+
+    .field-hint {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-top: 6px;
+    }
   </style>
 </head>
 
@@ -521,10 +595,45 @@
         <button class="secondary" onclick="copyUrl()">📋 Copy Auto-Sync URL</button>
         <button class="secondary" onclick="downloadIcs()">⬇️ Download One-Time .ics</button>
       </div>
+      <label style="margin-top:16px;">✨ Auspicious &amp; Special Days Feed</label>
+      <div class="sync-box" id="auspiciousFeedUrl"></div>
+      <div class="grid">
+        <button class="secondary" onclick="copyAuspiciousUrl()">📋 Copy Auspicious URL</button>
+        <button class="secondary" onclick="downloadAuspiciousIcs()">⬇️ Download Auspicious .ics</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h1 style="font-size:1.1rem;">Vedic Birthday (Janma)</h1>
+      <p class="subtitle">Find the lunar month and tithi of your birth. Only those two derived values are stored on
+        this device — your date of birth and birthplace are never saved or sent anywhere.</p>
+      <div class="grid" style="margin-top:14px;">
+        <div>
+          <label>Date of Birth</label>
+          <input id="jmDate" type="date" />
+        </div>
+        <div>
+          <label>Time of Birth</label>
+          <input id="jmTime" type="time" value="00:00" />
+        </div>
+        <div>
+          <label>Place of Birth</label>
+          <input id="jmPlace" placeholder="City, State, Country" />
+          <div class="field-hint">Used once to read the local time zone of that place.</div>
+        </div>
+      </div>
+      <button id="janmaCalc" type="button" onclick="calculateJanma()">🪔 Calculate Vedic Birthday</button>
+      <div class="field-hint" id="janmaStatus" style="margin-top:10px;"></div>
+      <div id="janmaCard" style="display:none; margin-top:14px;"></div>
     </div>
 
     <div class="card">
       <div class="status-pill" id="status">Initializing...</div>
+      <div class="view-switch">
+        <button id="viewRestricted" type="button" class="active">🚫 Restricted days</button>
+        <button id="viewAuspicious" type="button">✨ Auspicious &amp; special days</button>
+      </div>
+      <p class="view-note" id="viewNote"></p>
       <div style="overflow-x:auto;">
         <table>
           <thead>
@@ -533,7 +642,9 @@
               <th>Day</th>
               <th>Tithi (Sunrise)</th>
               <th>Nakshatra (Sunrise)</th>
-              <th>Restriction Reason</th>
+              <th>Masa</th>
+              <th>Yoga</th>
+              <th>Reason</th>
               <th>Verify</th>
             </tr>
           </thead>
@@ -543,9 +654,10 @@
     </div>
   </div>
 
-  <!-- app.js?v=3 : the version query busts the browser cache so a fresh
+  <!-- app.js?v=4 : the version query busts the browser cache so a fresh
        index.html is never paired with a stale app.js. Bump it (here and in
-       sw.js) whenever app.js changes. -->
-  <script src="/app.js?v=3" defer></script>
+       sw.js) whenever app.js changes. The module also imports
+       js/astro-core.js and js/eclipse-data.js. -->
+  <script type="module" src="/app.js?v=4"></script>
 </body>
 </html>
