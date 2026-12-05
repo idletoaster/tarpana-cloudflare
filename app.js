@@ -25,6 +25,7 @@ import {
   solarEclipses,
   lunarEclipses,
   visibleEclipses,
+  buildContext,
   tzOffsetSeconds
 } from "./js/astro-core.js";
 
@@ -91,9 +92,19 @@ function pad2(n) { return String(n).padStart(2, "0"); }
 /* ---------------------------------------------------------------------------
  * Geocoding — Open-Meteo geocoding API.
  * ------------------------------------------------------------------------ */
+/* The geocoding answer is remembered, so changing a drop-down does not
+   have to wait for the network again. */
+const geoCache = new Map();
+const ctxCache = new Map();
+
 async function geocodeCity(query) {
   const clean = (query || "").trim();
   if (!clean) throw new Error("Please enter a city.");
+  if (geoCache.has(clean)) {
+    const hit = geoCache.get(clean);
+    if (hit instanceof Error) throw hit;
+    return hit;
+  }
 
   const parts = clean.split(",").map((s) => s.trim()).filter(Boolean);
   const city = parts[0];
@@ -125,7 +136,7 @@ async function geocodeCity(query) {
     if (score > bestScore) { bestScore = score; best = it; }
   }
 
-  return {
+  const loc = {
     address: [best.name, best.admin1, best.country].filter(Boolean).join(", "),
     lat: best.latitude,
     lon: best.longitude,
@@ -134,6 +145,8 @@ async function geocodeCity(query) {
     offset: tzOffsetSeconds(best.timezone || "UTC"),
     countryCode: best.country_code || ""
   };
+  geoCache.set(clean, loc);
+  return loc;
 }
 
 /* ---------------------------------------------------------------------------
@@ -197,11 +210,17 @@ function clearJanma() {
 }
 
 /** The vedic birthday days of the given year for the stored janma. */
+const janmaCache = new Map();
+
 function janmaDaysForYear(year, janma, loc) {
   const out = {};
   if (!janma || !loc) return out;
+  const key = year + "|" + janma.masa + "|" + janma.tithiIdx + "|" +
+    loc.lat + "," + loc.lon + "|" + loc.offset;
+  if (janmaCache.has(key)) return janmaCache.get(key);
   const list = janmaBirthdays(year, janma, loc.lat, loc.lon, loc.offset / 3600);
   for (const b of list) out[b.iso] = b;
+  janmaCache.set(key, out);
   return out;
 }
 
@@ -360,12 +379,21 @@ async function loadDates() {
     const restricted = [];
     const auspicious = [];
 
+    /* The month tables are expensive, so they are built once for the whole
+       window instead of once per day - and kept for the next click. */
+    const ctxKey = [base, days, tz, loc.lat, loc.lon].join("|");
+    if (!ctxCache.has(ctxKey)) {
+      ctxCache.set(ctxKey, buildContext(base / 86400000 + 2440587.5,
+        (base + days * 86400000) / 86400000 + 2440587.5, tz, loc.lat, loc.lon));
+    }
+    const ctx = ctxCache.get(ctxKey);
+
     for (let i = 0; i <= days; i++) {
       const dt = new Date(base + i * 86400000);
       const y = dt.getUTCFullYear();
       const m = dt.getUTCMonth() + 1;
       const d = dt.getUTCDate();
-      const f = dayFeatures(y, m, d, loc.lat, loc.lon, tz);
+      const f = dayFeatures(y, m, d, loc.lat, loc.lon, tz, { ctx });
 
       const janmaDays = janmaDaysForYear(y, janma, loc);
       const rReasons = restrictedReasons(f, { useBday, month, day, janma: { ...janma, days: janmaDays } });
@@ -396,7 +424,7 @@ async function loadDates() {
       ? " — vedic birthday: " + Object.keys(janmaDays).sort().map((k) => formatDate(k, currentDateFormat)).join(", ")
       : "";
     const today = dayFeatures(year, Number(nowStr.slice(5, 7)), Number(nowStr.slice(8, 10)),
-      loc.lat, loc.lon, tz);
+      loc.lat, loc.lon, tz, { ctx });
 
     setStatus("📍 " + loc.address + " (" + loc.tz + ") — " + restricted.length +
       " restricted and " + auspicious.length + " special dates from " +

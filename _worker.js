@@ -15,6 +15,7 @@ import {
   restrictedReasons,
   auspiciousReasons,
   janmaBirthdays,
+  buildContext,
   tzOffsetSeconds
 } from "./js/astro-core.js";
 
@@ -32,9 +33,15 @@ const pad2 = (n) => String(n).padStart(2, "0");
 /* ---------------------------------------------------------------------------
  * Geocoding
  * ------------------------------------------------------------------------ */
+/* Remember the answer for a while: a calendar client polls the feed often
+   and the lookup does not change. */
+const geoCache = new Map();
+const ctxCache = new Map();
+
 async function geocodeCity(city) {
   const clean = (city || "").trim();
   if (!clean) return null;
+  if (geoCache.has(clean)) return geoCache.get(clean);
 
   const parts = clean.split(",").map((s) => s.trim()).filter(Boolean);
   const name = parts[0];
@@ -65,7 +72,7 @@ async function geocodeCity(city) {
     }
   }
 
-  return {
+  const loc = {
     address: [best.name, best.admin1, best.country].filter(Boolean).join(", "),
     lat: best.latitude,
     lon: best.longitude,
@@ -73,6 +80,8 @@ async function geocodeCity(city) {
     /* the geocoding service has no offset field - derive it from the zone */
     offset: tzOffsetSeconds(best.timezone || "UTC")
   };
+  geoCache.set(clean, loc);
+  return loc;
 }
 
 /* ---------------------------------------------------------------------------
@@ -95,13 +104,22 @@ function calculateDays(loc, { days = 365, useBday = true, month = 1, day = 1, ja
   const restricted = [];
   const auspicious = [];
 
+  /* The month tables are expensive - build them once for the whole window
+     and keep them for the next poll of the same feed. */
+  const ctxKey = [baseUTC, days, tz, loc.lat, loc.lon].join("|");
+  if (!ctxCache.has(ctxKey)) {
+    ctxCache.set(ctxKey, buildContext(baseUTC / 86400000 + 2440587.5,
+      (baseUTC + days * 86400000) / 86400000 + 2440587.5, tz, loc.lat, loc.lon));
+  }
+  const ctx = ctxCache.get(ctxKey);
+
   for (let i = 0; i <= days; i++) {
     const dt = new Date(baseUTC + i * 86400000);
     const y = dt.getUTCFullYear();
     const m = dt.getUTCMonth() + 1;
     const d = dt.getUTCDate();
 
-    const f = dayFeatures(y, m, d, loc.lat, loc.lon, tz);
+    const f = dayFeatures(y, m, d, loc.lat, loc.lon, tz, { ctx });
     const rReasons = restrictedReasons(f, {
       useBday, month, day,
       janma: janma ? { ...janma, days: janmaDays } : null

@@ -525,7 +525,10 @@ export function sankrantiRange(start, end) {
      (dates AND times). */
   const sidJan = sunSiderealRaw(start);
   const k0 = Math.floor(sidJan / 30);
-  for (let k = k0; k <= k0 + 16; k++) {
+  /* one sankranti every 27.3 days - the span has to follow the length of
+     the requested range, otherwise long ranges lose their last entries */
+  const span = Math.ceil((end - start) / 27) + 4;
+  for (let k = k0; k <= k0 + span; k++) {
     const target = 30 * k;
     const approx = start + (target - sidJan) / 0.9856473;
     const root = bisect((x) => sunSiderealRaw(x) - target, approx - 20, approx + 20);
@@ -975,9 +978,14 @@ export function moonAltitude(jd, lat, lon) {
 }
 
 /** All solar eclipses of a calendar year. */
+const _solarCache = new Map();
+const _lunarCache = new Map();
+
 export function solarEclipses(year) {
-  return SOLAR_ECLIPSES
-    .filter((e) => e[0].slice(0, 4) === String(year))
+  const key = String(year);
+  if (_solarCache.has(key)) return _solarCache.get(key);
+  const list = SOLAR_ECLIPSES
+    .filter((e) => e[0].slice(0, 4) === key)
     .map((e) => ({
       jd: catalogueJD(e[0], e[1]),
       date: e[0],
@@ -988,12 +996,16 @@ export function solarEclipses(year) {
       lon: e[6],
       width: e[7]
     }));
+  _solarCache.set(key, list);
+  return list;
 }
 
 /** All lunar eclipses of a calendar year. */
 export function lunarEclipses(year) {
-  return LUNAR_ECLIPSES
-    .filter((e) => e[0].slice(0, 4) === String(year))
+  const key = String(year);
+  if (_lunarCache.has(key)) return _lunarCache.get(key);
+  const list = LUNAR_ECLIPSES
+    .filter((e) => e[0].slice(0, 4) === key)
     .map((e) => ({
       jd: catalogueJD(e[0], e[1]),
       date: e[0],
@@ -1003,6 +1015,8 @@ export function lunarEclipses(year) {
       lat: e[5],
       lon: e[6]
     }));
+  _lunarCache.set(key, list);
+  return list;
 }
 
 const SOLAR_TYPE_LABEL = {
@@ -1141,6 +1155,78 @@ export function visibleEclipses(y, m, d, lat, lon, tz = 5.5) {
 }
 
 /* ---------------------------------------------------------------------------
+ * Window context - build the expensive tables once per window
+ * ------------------------------------------------------------------------ */
+
+/**
+ * The month tables (new moons, full moons, sankrantis) are found by root
+ * finding, which is far too slow to repeat for every single day of a
+ * 365 day window.  The app and the worker therefore build this context once
+ * and hand it to dayFeatures() through opts.ctx.
+ *
+ * The tables cover the window with a wide margin, so every day inside the
+ * window finds exactly the same month as the single day lookup would.
+ */
+export function buildContext(fromJD, toJD, tz = 5.5, lat, lon) {
+  const from = fromJD - 120;
+  const to = toJD + 120;
+  const amanta = amantaMonths(from, to, tz, lat, lon);
+  const purnimanta = purnimantaMonths(from, to, tz, lat, lon);
+  const sankrantis = sankrantiRange(from, to);
+  const pitri = [];
+  const y0 = dateFromJD(from).y - 1;
+  const y1 = dateFromJD(to).y + 1;
+  for (let y = y0; y <= y1; y++) {
+    const p = pitriPaksha(y, tz, lat, lon);
+    if (p) pitri.push(p);
+  }
+  return { amanta, purnimanta, sankrantis, pitri, tz, lat, lon };
+}
+
+/** The amanta month that covers a calendar date. */
+function amantaMonthFromTable(amanta, key) {
+  for (const a of amanta) if (a.startDate <= key && key < a.endDate) return a;
+  return null;
+}
+
+/** The purnimanta month that covers a calendar date. */
+function purnimantaMonthFromTable(purnimanta, amanta, key) {
+  /* an Adhika amanta month keeps its own name for every day it covers */
+  for (const a of amanta) {
+    if (a.adhika && a.startDate <= key && key < a.endDate) {
+      return {
+        name: "Adhika " + a.baseName,
+        baseName: a.baseName,
+        rashi: a.rashi,
+        startJD: a.startJD,
+        endJD: a.endJD,
+        startDate: a.startDate,
+        endDate: a.endDate,
+        adhika: true
+      };
+    }
+  }
+  for (const mo of purnimanta) if (mo.startDate <= key && key < mo.endDate) return mo;
+  return null;
+}
+
+/** The sankranti that happens on a calendar date, if any. */
+function sankrantiOnDate(sankrantis, key, tz) {
+  for (const s of sankrantis) {
+    if (localDate(s.jd, tz).key === key) {
+      return { rashi: s.rashi, name: MASA[s.rashi], jd: s.jd };
+    }
+  }
+  return null;
+}
+
+/** Whether a calendar date lies inside the Pitri Paksha. */
+function pitriOnDate(pitri, key) {
+  for (const pp of pitri) if (key >= pp.startIso && key <= pp.endIso) return true;
+  return false;
+}
+
+/* ---------------------------------------------------------------------------
  * Everything the UI and the feeds need for one panchang day
  * ------------------------------------------------------------------------- */
 
@@ -1155,22 +1241,35 @@ export function dayFeatures(y, m, d, lat, lon, tz = 5.5, opts = {}) {
   const key = `${y}-${pad2(m)}-${pad2(d)}`;
   const pan = getPanchang(y, m, d, lat, lon);
   const yogaIdx = pan.yogaIdx;
-  const purn = purnimantaMonthForDate(y, m, d, tz, lat, lon);
-  const amant = amantaMonthForDate(y, m, d, tz, lat, lon);
+  const ctx = opts.ctx;
+  const purn = ctx
+    ? purnimantaMonthFromTable(ctx.purnimanta, ctx.amanta, key)
+    : purnimantaMonthForDate(y, m, d, tz, lat, lon);
+  const amant = ctx
+    ? amantaMonthFromTable(ctx.amanta, key)
+    : amantaMonthForDate(y, m, d, tz, lat, lon);
 
   /* sankranti on this local date */
   let sankranti = null;
-  for (const s of sankrantiRange(jdFromUTC(y, m, d) - 40, jdFromUTC(y, m, d) + 40)) {
-    if (localDate(s.jd, tz).key === key) {
-      sankranti = { rashi: s.rashi, name: MASA[s.rashi], jd: s.jd };
-      break;
+  if (ctx) {
+    sankranti = sankrantiOnDate(ctx.sankrantis, key, tz);
+  } else {
+    for (const s of sankrantiRange(jdFromUTC(y, m, d) - 40, jdFromUTC(y, m, d) + 40)) {
+      if (localDate(s.jd, tz).key === key) {
+        sankranti = { rashi: s.rashi, name: MASA[s.rashi], jd: s.jd };
+        break;
+      }
     }
   }
 
   /* Pitri Paksha - the Mahalaya Amavasya up to the following Purnima */
   let pitri = false;
-  const pp = pitriPaksha(y, tz, lat, lon) || pitriPaksha(y - 1, tz, lat, lon);
-  if (pp && key >= pp.startIso && key <= pp.endIso) pitri = true;
+  if (ctx) {
+    pitri = pitriOnDate(ctx.pitri, key);
+  } else {
+    const pp = pitriPaksha(y, tz, lat, lon) || pitriPaksha(y - 1, tz, lat, lon);
+    if (pp && key >= pp.startIso && key <= pp.endIso) pitri = true;
+  }
 
   const eclipses = visibleEclipses(y, m, d, lat, lon, tz);
 
