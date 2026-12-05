@@ -78,6 +78,13 @@ export const RASHIS = [
   "Tula", "Vrischika", "Dhanus", "Makara", "Kumbha", "Meena"
 ];
 
+/* The vedic (lunar) month names in the order of the lunar year. */
+export const VEDIC_MONTHS = MASA;
+
+/* The vedic tithi names - the paksha is part of the name, as in Drik
+   Panchang, so that every one of the thirty tithis is unique. */
+export const VEDIC_TITHIS = TITHIS;
+
 export const TITHI_VYATIPATA = 17;
 
 const norm360 = (d) => ((d % 360) + 360) % 360;
@@ -122,6 +129,30 @@ export function dateFromJD(jd) {
 export function isoFromJD(jd) {
   const c = dateFromJD(jd);
   return `${c.y}-${pad2(c.m)}-${pad2(c.d)}`;
+}
+
+/**
+ * The UTC offset (in seconds) of an IANA time zone at a given moment.
+ *
+ * The geocoding service does not return an offset, so it is derived from the
+ * zone name.  Using the real zone (instead of UTC) matters a lot: the tithi,
+ * the nakshatra and the month boundaries are anchored to the local sunrise.
+ */
+export function tzOffsetSeconds(tzName, when = new Date()) {
+  if (!tzName || tzName === "UTC" || tzName === "Etc/UTC") return 0;
+  try {
+    const dtf = new Intl.DateTimeFormat("en-US", {
+      timeZone: tzName,
+      timeZoneName: "longOffset"
+    });
+    const part = dtf.formatToParts(when).find((p) => p.type === "timeZoneName");
+    const m = part && /GMT([+-])(\d{1,2})(?::(\d{2}))?/.exec(part.value);
+    if (!m) return 0;
+    const sign = m[1] === "-" ? -1 : 1;
+    return sign * (Number(m[2]) * 3600 + Number(m[3] || 0) * 60);
+  } catch (e) {
+    return 0;
+  }
 }
 
 /**
@@ -189,6 +220,35 @@ export function sunRaw(jd) {
 export function sunTropical(jd) { return norm360(sunRaw(jd)); }
 
 /** Unwrapped (continuous) tropical ecliptic longitude of the Moon, degrees. */
+/* The main periodic terms of the Moon's longitude (Meeus, Astronomical
+   Algorithms, ch. 47).  Columns: D, M, M', F, sum-l (1e-6 degrees). */
+const MOON_TERMS = [
+  [0, 0, 1, 0, 6288774], [2, 0, -1, 0, 1274027], [2, 0, 0, 0, 658314],
+  [0, 0, 2, 0, 213618], [0, 1, 0, 0, -185116], [0, 0, 0, 2, -114332],
+  [2, 0, -2, 0, 58793], [2, -1, -1, 0, 57066], [2, 0, 1, 0, 53322],
+  [2, -1, 0, 0, 45758], [0, 1, -1, 0, -40923], [1, 0, 0, 0, -34720],
+  [0, 1, 1, 0, -30383], [2, 0, 0, -2, 15327], [0, 0, 1, 2, -12528],
+  [0, 0, 1, -2, 10980], [4, 0, -1, 0, 10675], [0, 0, 3, 0, 10034],
+  [4, 0, -2, 0, 8548], [2, 1, -1, 0, -7888], [2, 1, 0, 0, -6766],
+  [1, 0, -1, 0, -5163], [1, 1, 0, 0, 4987], [2, -1, 1, 0, 4036],
+  [2, 0, 2, 0, 3994], [4, 0, 0, 0, 3861], [2, 0, -3, 0, 3665],
+  [0, 1, -2, 0, -2689], [2, 0, -1, 2, -2602], [2, -1, -2, 0, 2390],
+  [1, 0, 1, 0, -2348], [2, -2, 0, 0, 2236], [0, 1, 2, 0, -2120],
+  [0, 2, 0, 0, -2069], [2, -2, -1, 0, 2048], [2, 0, 1, -2, -1773],
+  [2, 0, 0, 2, -1595], [4, -1, -1, 0, 1215], [0, 0, 2, 2, -1110],
+  [3, 0, -1, 0, -892], [2, 1, 1, 0, -810], [4, -1, -2, 0, 759],
+  [0, 2, -1, 0, -713], [2, 2, -1, 0, -700], [2, 1, -2, 0, 691],
+  [2, -1, 0, -2, 596], [4, 0, 1, 0, 549], [0, 0, 4, 0, 537],
+  [4, -1, 0, 0, 520], [1, 0, -2, 0, -487], [2, 1, 0, -2, -399],
+  [0, 0, 2, -2, -381], [1, 1, 1, 0, 351], [3, 0, -2, 0, -340],
+  [4, 0, -3, 0, 330], [2, -1, 2, 0, 327], [0, 2, 1, 0, -323],
+  [1, 1, -1, 0, 299], [2, 0, 3, 0, 294], [2, 0, -1, -2, 0]
+];
+
+/**
+ * The Moon's apparent longitude, continuous (not wrapped to 0-360) so that
+ * root finding never trips over the 0/360 discontinuity.
+ */
 export function moonRaw(jd) {
   const T = (jd - 2451545.0) / 36525.0;
   const Lp = 218.3164477 + 481267.88123421 * T;
@@ -196,13 +256,21 @@ export function moonRaw(jd) {
   const Mp = norm360(134.9633964 + 477198.8675055 * T);
   const F = norm360(93.2720950 + 483202.0175233 * T);
   const M = norm360(357.52911 + 35999.05029 * T);
-  const dL = 6.288774 * Math.sin(Mp * RAD) +
-    1.274027 * Math.sin((2 * D - Mp) * RAD) +
-    0.658314 * Math.sin(2 * D * RAD) +
-    0.213618 * Math.sin(2 * Mp * RAD) -
-    0.185116 * Math.sin(M * RAD) -
-    0.114332 * Math.sin(2 * F * RAD);
-  return Lp + dL;
+  /* the eccentricity of the Earth's orbit changes the terms with the Sun */
+  const E = 1 - 0.002516 * T - 0.0000074 * T * T;
+  let sum = 0;
+  for (const [d, m, mp, f, sl] of MOON_TERMS) {
+    const arg = (d * D + m * M + mp * Mp + f * F) * RAD;
+    const ecc = m === 0 ? 1 : (Math.abs(m) === 1 ? E : E * E);
+    sum += sl * ecc * Math.sin(arg);
+  }
+  /* the additive terms of A1, A2 and A3 */
+  const A1 = (119.75 + 131.849 * T) * RAD;
+  const A2 = (53.09 + 479264.290 * T) * RAD;
+  sum += 3958 * Math.sin(A1) +
+    1962 * Math.sin((Lp - F) * RAD) +
+    318 * Math.sin(A2);
+  return Lp + sum / 1000000;
 }
 
 /** Tropical ecliptic longitude of the Moon, degrees, 0-360. */
@@ -463,7 +531,9 @@ export function sankrantiRange(start, end) {
     const root = bisect((x) => sunSiderealRaw(x) - target, approx - 20, approx + 20);
     if (root === null) continue;
     if (root >= start - 2 && root < end + 2) {
-      solved.push({ rashi: k % 12, jd: root, iso: isoFromJD(root) });
+      /* the rashi index must stay in 0..11 also for dates before 2000,
+         where the unwrapped solar longitude (and so k) is negative */
+      solved.push({ rashi: ((k % 12) + 12) % 12, jd: root, iso: isoFromJD(root) });
     }
   }
   solved.sort((a, b) => a.jd - b.jd);
@@ -587,8 +657,10 @@ export function purnimantaMonths(fromJD, toJD, tz = 5.5, lat, lon) {
   for (let i = 0; i + 1 < purnimas.length; i++) {
     const start = purnimas[i];
     const end = purnimas[i + 1];
-    /* A purnimanta month runs from the sunrise after one full moon to the
-       sunrise after the next one. */
+    /* A purnimanta month runs from the sunrise that follows the full moon up
+       to the sunrise before the next one.  When the full moon happens before
+       sunrise the month starts on that very day, which is what Drik Panchang
+       and the classical texts do. */
     const sDate = monthStartDate(start, tz, lat, lon);
     const eDate = monthStartDate(end, tz, lat, lon);
     let am = null;
@@ -710,16 +782,17 @@ export function findMasa(months, name) {
  * 24/25 October.
  * ------------------------------------------------------------------------ */
 export function pitriPaksha(year, tz = 5.5, lat, lon) {
-  /* The Mahalaya Amavasya is the Amavasya of the Krishna paksha of the
-     Ashwin (purnimanta) month - it is the new moon that opens the second
-     half of that month.  For 2026 that is 10 October and the Pitri Paksha
-     runs up to the Purnima of 24/25 October. */
+  /* P.V.R. Narasimha Rao (vedicastrologer.org/tarpana) defines the Pitri
+     Paksha as "Krishna Pratipada to Amavasya of Bhadrapada month": the
+     fortnight that opens with the Krishna Pratipada and closes with the
+     Mahalaya Amavasya - the new moon that falls inside the Kartika month.
+     For 2026 that is 27 October to 9 November. */
   const from = jdFromUTC(year, 1, 1) - 220;
   const to = jdFromUTC(year + 1, 1, 1) + 220;
   const months = purnimantaMonths(from, to, tz, lat, lon);
   for (const mo of months) {
-    if (mo.baseName !== "Ashwin") continue;
-    /* the new moons inside this month - the last one opens the Krishna paksha */
+    if (mo.baseName !== "Kartika" || mo.adhika) continue;
+    /* the Mahalaya Amavasya: the new moon inside the Kartika month */
     const nms = newMoonList(mo.startJD - 2, mo.endJD + 2);
     let mahalaya = null;
     for (const nm of nms) {
@@ -727,15 +800,20 @@ export function pitriPaksha(year, tz = 5.5, lat, lon) {
     }
     if (mahalaya === null) continue;
     if (localDate(mahalaya, tz).y !== year) continue;
-    const purnima = nextFullMoonJD(mahalaya);
-    if (purnima === null) continue;
+    /* the Krishna Pratipada: the day after the full moon before it */
+    const purnimas = purnimaList(mahalaya - 40, mahalaya);
+    if (!purnimas.length) continue;
+    const purnima = purnimas[purnimas.length - 1];
+    const startIso = addDays(localDate(purnima, tz).key, 1);
+    const endIso = localDate(mahalaya, tz).key;
+    if (localDate(mahalaya, tz).y !== year) continue;
     return {
-      startIso: localISO(mahalaya, tz),
-      endIso: localISO(purnima, tz),
-      mahalayaIso: localISO(mahalaya, tz),
-      purnimaIso: localISO(purnima, tz),
-      startJD: mahalaya,
-      endJD: purnima
+      startIso,
+      endIso,
+      mahalayaIso: endIso,
+      purnimaIso: localDate(purnima, tz).key,
+      startJD: purnima,
+      endJD: mahalaya
     };
   }
   return null;
@@ -1096,7 +1174,9 @@ export function dayFeatures(y, m, d, lat, lon, tz = 5.5, opts = {}) {
 
   const eclipses = visibleEclipses(y, m, d, lat, lon, tz);
 
-  const tithiIdx = pan.tNum !== undefined ? pan.tNum : TITHIS.indexOf(pan.tithi);
+  /* the index of the tithi in TITHIS (0..29) - pan.tNum is the number
+     inside the paksha (1..15) and must not be used as the index */
+  const tithiIdx = TITHIS.indexOf(pan.tithi);
   return {
     date: key,
     y, m, d,
@@ -1112,6 +1192,8 @@ export function dayFeatures(y, m, d, lat, lon, tz = 5.5, opts = {}) {
     masaBase: purn ? purn.baseName : null,
     masaAdhika: purn ? !!purn.adhika : false,
     amantaMasa: amant ? amant.name : null,
+    /* the vedic date, e.g. "Margashirsha Shukla Ashtami" */
+    vedicDate: (purn ? purn.name + " " : "") + pan.tithi,
     amavasya: pan.tithi === "Amavasya",
     purnima: pan.tithi === "Purnima",
     sankranti,
@@ -1135,35 +1217,47 @@ export function dayFeatures(y, m, d, lat, lon, tz = 5.5, opts = {}) {
  *   - Vyatipata yoga
  */
 export function restrictedReasons(f, opts = {}) {
+  /* The rules are the ones of P.V.R. Narasimha Rao, "When to Perform
+     Tarpana" (vedicastrologer.org/tarpana): tarpana with sesame seeds must
+     not be done on a Sunday that has Saptami tithi, on a Friday that has a
+     Nanda tithi (1st, 6th and 11th tithis), on a Sunday with the Moon in
+     Bharani, Krittika or Magha nakshatra, and on one's birthday. */
   const r = [];
   const tithiNum = (f.tithiIdx % 15) + 1;
-  if (f.weekday === 0 && tithiNum === 7) r.push("Sunday + Saptami Tithi");
+  if (f.weekday === 0 && tithiNum === 7) {
+    r.push("Sunday with Saptami tithi - avoid sesame tarpana");
+  }
   if (f.weekday === 5 && (tithiNum === 1 || tithiNum === 6 || tithiNum === 11)) {
-    r.push("Friday + Nanda Tithi (" + f.tithi + ")");
+    r.push("Friday with Nanda tithi (" + f.tithi + ") - avoid sesame tarpana");
   }
   if (f.weekday === 0 && ["Bharani", "Krittika", "Magha"].indexOf(f.nakshatra) >= 0) {
-    r.push("Sunday + " + f.nakshatra + " Nakshatra");
+    r.push("Sunday with Moon in " + f.nakshatra + " nakshatra - avoid sesame tarpana");
   }
-  if (opts.useBday && f.m === opts.month && f.d === opts.day) r.push("Gregorian Birthday");
+  if (opts.useBday && f.m === opts.month && f.d === opts.day) {
+    r.push("Gregorian birthday - avoid sesame tarpana");
+  }
   if (opts.janma && opts.janma.days && opts.janma.days[f.date]) {
-    r.push("Janma Tithi — " + opts.janma.masa + " " + f.tithi);
+    r.push("Janma tithi - " + opts.janma.masa + " " + f.tithi + " (your birth tithi) - avoid sesame tarpana");
   }
-  if (f.vyatipata) r.push("Vyatipata Yoga");
   return r;
 }
 
 /**
- * The special days of the vedic calendar: Amavasya, Purnima, the day of a
- * Sankranti, the Pitri Paksha and any eclipse visible from the place.
+ * The special days of the vedic calendar.
+ *
+ * The same source calls Amavasya, eclipse, Vyatipata yoga, Sankranti and
+ * Pitri Paksha days "particularly good times for performing tarpana".
  */
 export function auspiciousReasons(f) {
   const r = [];
-  if (f.amavasya) r.push("Amavasya");
-  if (f.purnima) r.push("Purnima");
-  if (f.sankranti) r.push(f.sankranti.name + " Sankranti");
-  if (f.pitriPaksha) r.push("Pitri Paksha");
+  if (f.amavasya) r.push("Amavasya (new moon) - a good day for tarpana");
+  if (f.purnima) r.push("Purnima (full moon) - special vedic day");
+  if (f.vyatipata) r.push("Vyatipata yoga - a good day for tarpana");
+  if (f.sankranti) r.push(f.sankranti.name + " Sankranti (solar ingress) - a good day for tarpana");
+  if (f.pitriPaksha) r.push("Pitri Paksha - a good day for tarpana");
   for (const e of f.eclipses) {
-    r.push(e.label + (e.kind === "solar" && e.central ? " (visible from here)" : ""));
+    r.push(e.label + " - a good day for tarpana" +
+      (e.kind === "solar" && e.central ? " (visible from here)" : ""));
   }
   return r;
 }

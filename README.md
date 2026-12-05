@@ -10,7 +10,9 @@ Live site: **https://tarpana.projectlock.work** (Cloudflare Pages: `https://tarp
 
 ## What it does
 
-1. You enter a **city** (plus optional Gregorian birth month/day).
+1. You enter a **city** and — optionally — your **vedic birthday** (the lunar month and the
+   tithi, chosen from the two drop-downs at the top or calculated from your birth details
+   in the panel below).
 2. The app geocodes the city (Open-Meteo geocoding API) and computes, for every day in the
    selected lookahead window, the **tithi, nakshatra, yoga, lunar month (masa)** and the
    special events of that day — all **at sunrise in the selected city**.
@@ -18,11 +20,9 @@ Live site: **https://tarpana.projectlock.work** (Cloudflare Pages: `https://tarp
    - **Sunday + Saptami Tithi**
    - **Friday + Nanda Tithi** (Pratipada / Shashthi / Ekadashi)
    - **Sunday + Bharani / Krittika / Magha** Nakshatra
-   - your **Gregorian birthday** (optional)
-   - **Vyatipata yoga**
    - your **vedic birthday** (same lunar month + same tithi as your birth)
 
-   The first four are exactly the restrictions listed by the source,
+   These are exactly the restrictions listed by the source,
    [vedicastrologer.org/tarpana](https://www.vedicastrologer.org/tarpana/)
    ("Tarpana with water containing sesame seeds should not be performed: on a
    Sunday that has saptami tithi, on a Friday that has a nanda tithi, on a
@@ -30,12 +30,18 @@ Live site: **https://tarpana.projectlock.work** (Cloudflare Pages: `https://tarp
    birthday"). On those days tarpana may still be done with **plain water and
    akshatas** instead of sesame seeds.
 
-   The source does **not** mention the Janma Nakshatra or the Janma Tithi, so
-   those two filters are **disabled** (commented out in `index.html`,
-   `app.js` and `_worker.js`) and can be restored at any time.
-4. **Auspicious / special days** (the ✨ view) list the **Amavasya, Purnima, the day of a
-   Sankranti, the Pitri Paksha** and **any eclipse that is actually visible from the chosen
-   place**.
+   The source does **not** mention the Janma Nakshatra or the Janma Tithi as
+   separate filters, so those two filters are **disabled** (commented out in
+   `index.html`, `app.js` and `_worker.js`) and can be restored at any time.
+4. **Auspicious / special days** (the ✨ view) list the days the same source calls
+   "particularly good times for performing tarpana":
+   - **Amavasya** (new moon)
+   - **eclipse** days (only the ones visible from the chosen place)
+   - **Vyatipata yoga** days
+   - **Sankranti** (solar ingress) days
+   - the **Pitri Paksha** — "Krishna Pratipada to Amavasya of Bhadrapada month",
+     i.e. from the day after the Purnima to the Mahalaya Amavasya
+   - plus **Purnima** (full moon) as a general vedic special day
 5. You get a results table with a "Drik Panchang ↗" verification link per date, plus:
    - a **live auto-sync feed URL** for Google Calendar / Apple Calendar
      - `/calendar.ics` → the restricted days
@@ -98,9 +104,13 @@ Everything is *computed*, nothing is looked up (except the eclipse catalogue):
   the same ingress → the second one is the **Adhika masa**; the name the year skips is the
   **Kshaya masa**.
 - **Sankranti** — solved as a *sidereal* solar ingress (`λ_sun_sidereal = 30k`).
-- **Pitri Paksha** — from the Mahalaya Amavasya (the Amavasya of the Krishna paksha of the
-  Ashwin month) to the following Purnima.
+- **Pitri Paksha** — from the Krishna Pratipada (the day after the Purnima) to the
+  Mahalaya Amavasya (the new moon inside the Kartika month), as the source defines it:
+  "Krishna Pratipada to Amavasya of Bhadrapada month".
 - **Janma** — the masa + tithi of a birth instant and the yearly recurrence of that tithi.
+- **Time zone** — the offset is derived from the IANA zone name of the city
+  (`Intl.DateTimeFormat` with `timeZoneName: "longOffset"`), for the birth date when a
+  birthday is calculated and for today otherwise.
 - **Eclipses** — the global catalogue decides *when*; the geography (the point of greatest
   eclipse, the path width, the sub-solar point) and the Sun's/Moon's altitude decide
   *whether it is visible from the chosen place*.

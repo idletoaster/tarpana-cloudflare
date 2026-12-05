@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Tarpana Restriction Finder</title>
+  <title>Tarpana Auspicious & Inauspicious Days</title>
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   <link rel="apple-touch-icon" sizes="180x180" href="/icon.svg" />
   <link rel="manifest" href="/manifest.json" />
@@ -323,6 +323,7 @@
       font-weight: 600;
     }
 
+
     a.drik-link {
       display: inline-block;
       padding: 5px 10px;
@@ -431,9 +432,10 @@
       <div class="header-row">
         <div class="diya-badge">🪔</div>
         <div>
-          <h1>Tarpana Restriction Finder (Drik Ganita)</h1>
-          <p class="subtitle">Identifies dates where sesame-seed Tarpana should be avoided (use plain water + akshatas
-            instead).</p>
+          <h1>Tarpana Auspicious &amp; Inauspicious Days (Drik Ganita)</h1>
+          <p class="subtitle">Finds the days on which sesame-seed Tarpana should be avoided (use plain water + akshatas
+            instead) and the days that are especially good for it — following
+            <em>vedicastrologer.org/tarpana</em>.</p>
         </div>
         <button id="themeToggle" type="button" title="Switch theme" aria-label="Switch theme">🌙 Dark</button>
       </div>
@@ -455,57 +457,17 @@
           </select>
         </div>
         <div>
-          <label>Birth Month</label>
+          <label>Vedic Birth Month (Masa)</label>
+          <!-- filled from js/astro-core.js with the twelve vedic month names -->
           <select id="month">
-            <option value="0">Skip Birthday</option>
-            <option value="1" selected>January</option>
-            <option value="2">February</option>
-            <option value="3">March</option>
-            <option value="4">April</option>
-            <option value="5">May</option>
-            <option value="6">June</option>
-            <option value="7">July</option>
-            <option value="8">August</option>
-            <option value="9">September</option>
-            <option value="10">October</option>
-            <option value="11">November</option>
-            <option value="12">December</option>
+            <option value="">Skip Birthday</option>
           </select>
         </div>
         <div>
-          <label>Birth Day</label>
+          <label>Vedic Birth Tithi</label>
+          <!-- filled from js/astro-core.js with the thirty vedic tithi names -->
           <select id="day">
-            <option value="1" selected>1</option>
-            <option value="2">2</option>
-            <option value="3">3</option>
-            <option value="4">4</option>
-            <option value="5">5</option>
-            <option value="6">6</option>
-            <option value="7">7</option>
-            <option value="8">8</option>
-            <option value="9">9</option>
-            <option value="10">10</option>
-            <option value="11">11</option>
-            <option value="12">12</option>
-            <option value="13">13</option>
-            <option value="14">14</option>
-            <option value="15">15</option>
-            <option value="16">16</option>
-            <option value="17">17</option>
-            <option value="18">18</option>
-            <option value="19">19</option>
-            <option value="20">20</option>
-            <option value="21">21</option>
-            <option value="22">22</option>
-            <option value="23">23</option>
-            <option value="24">24</option>
-            <option value="25">25</option>
-            <option value="26">26</option>
-            <option value="27">27</option>
-            <option value="28">28</option>
-            <option value="29">29</option>
-            <option value="30">30</option>
-            <option value="31">31</option>
+            <option value="-1">Skip Birthday</option>
           </select>
         </div>
         <!-- Janma Nakshatra / Janma Tithi filters — DISABLED.
@@ -654,10 +616,10 @@
     </div>
   </div>
 
-  <!-- app.js?v=4 : the version query busts the browser cache so a fresh
+  <!-- app.js?v=5 : the version query busts the browser cache so a fresh
        index.html is never paired with a stale app.js. Bump it (here and in
        sw.js) whenever app.js changes. The module also imports
        js/astro-core.js and js/eclipse-data.js. -->
-  <script type="module" src="/app.js?v=4"></script>
+  <script type="module" src="/app.js?v=6"></script>
 </body>
 </html>

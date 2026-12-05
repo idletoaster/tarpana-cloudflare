@@ -14,7 +14,8 @@ import {
   dayFeatures,
   restrictedReasons,
   auspiciousReasons,
-  janmaBirthdays
+  janmaBirthdays,
+  tzOffsetSeconds
 } from "./js/astro-core.js";
 
 const GEOCODE_API = "https://geocoding-api.open-meteo.com/v1/search";
@@ -69,7 +70,8 @@ async function geocodeCity(city) {
     lat: best.latitude,
     lon: best.longitude,
     tz: best.timezone || "UTC",
-    offset: typeof best.utc_offset_seconds === "number" ? best.utc_offset_seconds : 0
+    /* the geocoding service has no offset field - derive it from the zone */
+    offset: tzOffsetSeconds(best.timezone || "UTC")
   };
 }
 
@@ -112,6 +114,8 @@ function calculateDays(loc, { days = 365, useBday = true, month = 1, day = 1, ja
       nakshatra: f.nakshatra,
       masa: f.masa,
       yoga: f.yoga,
+      /* the vedic date, e.g. "Margashirsha Shukla Ashtami" */
+      vedicDate: f.vedicDate,
       /* Drik Panchang expects DD/MM/YYYY. */
       url: `${DRIP_PANCHANG}${pad2(d)}/${pad2(m)}/${y}`
     };
@@ -139,10 +143,9 @@ function buildIcsContent(rows, cityLabel, kind) {
       `UID:tarpana-${dtStart}-${isRestricted ? "r" : "a"}@tarpana-calendar`,
       `DTSTART;VALUE=DATE:${dtStart}`,
       `DTEND;VALUE=DATE:${nextDay}`,
-      `SUMMARY:${isRestricted ? "Avoid Sesame Tarpana" : "Vedic special day"} (${r.reason})`,
-      `DESCRIPTION:Location: ${cityLabel}\\nTithi: ${r.tithi}\\nNakshatra: ${r.nakshatra}` +
+      `SUMMARY:${isRestricted ? "Avoid Sesame Tarpana" : "Good for Tarpana"} - ${r.vedicDate || r.tithi}`,
+      `DESCRIPTION:${isRestricted ? "Reason: " + r.reason + "\\n" : "Reason: " + r.reason + "\\n"}${isRestricted ? "Use plain water + akshatas instead.\\n" : ""}Location: ${cityLabel}\\nVedic date: ${r.vedicDate || ""}\\nTithi: ${r.tithi}\\nNakshatra: ${r.nakshatra}` +
         `\\nMasa: ${r.masa}\\nYoga: ${r.yoga}` +
-        (isRestricted ? "\\nUse plain water + akshatas instead." : "") +
         `\\nVerify: ${r.url}`,
       "END:VEVENT"
     );

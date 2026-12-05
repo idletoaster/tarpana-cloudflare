@@ -13,6 +13,8 @@
 
 import {
   TITHIS,
+  VEDIC_MONTHS,
+  VEDIC_TITHIS,
   jdFromUTC,
   localISO,
   dayFeatures,
@@ -22,7 +24,8 @@ import {
   janmaBirthdays,
   solarEclipses,
   lunarEclipses,
-  visibleEclipses
+  visibleEclipses,
+  tzOffsetSeconds
 } from "./js/astro-core.js";
 
 const GEOCODE_API = "https://geocoding-api.open-meteo.com/v1/search";
@@ -127,7 +130,8 @@ async function geocodeCity(query) {
     lat: best.latitude,
     lon: best.longitude,
     tz: best.timezone || "UTC",
-    offset: typeof best.utc_offset_seconds === "number" ? best.utc_offset_seconds : 0,
+    /* the geocoding service has no offset field - derive it from the zone */
+    offset: tzOffsetSeconds(best.timezone || "UTC"),
     countryCode: best.country_code || ""
   };
 }
@@ -267,9 +271,12 @@ async function calculateJanma() {
     const loc = await geocodeCity(place);
     const [y, m, d] = dateVal.split("-").map(Number);
     const [hh, mm] = timeVal.split(":").map(Number);
-    /* the birth instant: local civil time at the place of birth */
-    const birthJD = jdFromUTC(y, m, d, hh || 0, mm || 0) - loc.offset / 86400;
-    const j = janmaFromBirth(birthJD, loc.offset / 3600, loc.lat, loc.lon);
+    /* the birth instant: local civil time at the place of birth.  The offset
+       is taken for the birth date itself, so daylight saving of that year is
+       respected. */
+    const offset = tzOffsetSeconds(loc.tz, new Date(Date.UTC(y, m - 1, d, hh || 0, mm || 0)));
+    const birthJD = jdFromUTC(y, m, d, hh || 0, mm || 0) - offset / 86400;
+    const j = janmaFromBirth(birthJD, offset / 3600, loc.lat, loc.lon);
     if (!j.masa) throw new Error("Could not determine the lunar month of that date.");
     const tithi = TITHIS[j.tithiIdx];
     const janma = {
@@ -282,11 +289,40 @@ async function calculateJanma() {
     };
     saveJanma(janma);
     renderJanmaCard(janma);
+    syncDropdowns(janma);
     if (out) out.textContent = "Vedic birthday: " + janma.label + " (" + j.paksha + " Paksha).";
     if (currentLoc) loadDates();
   } catch (e) {
     if (out) out.textContent = "Error: " + e.message;
   }
+}
+
+/* ---------------------------------------------------------------------------
+ * The vedic birthday (Janma) - selected with the month / tithi drop-downs
+ * at the top of the page, or calculated from the birth details below.
+ * ------------------------------------------------------------------------ */
+
+/** The vedic birthday chosen with the two drop-downs, or null. */
+function janmaFromDropdowns() {
+  const masa = document.getElementById("month").value;
+  const idx = Number(document.getElementById("day").value);
+  if (!masa || idx < 0 || !TITHIS[idx]) return null;
+  const tithi = TITHIS[idx];
+  return { masa: masa, tithiIdx: idx, tithi: tithi, label: masa + " " + tithi };
+}
+
+/** Keep the two drop-downs in sync with the stored vedic birthday. */
+function syncDropdowns(janma) {
+  const monthEl = document.getElementById("month");
+  const dayEl = document.getElementById("day");
+  if (!monthEl || !dayEl) return;
+  if (!janma) {
+    monthEl.value = "";
+    dayEl.value = "-1";
+    return;
+  }
+  monthEl.value = janma.masa;
+  dayEl.value = String(janma.tithiIdx);
 }
 
 /* ---------------------------------------------------------------------------
@@ -297,9 +333,18 @@ async function loadDates() {
 
   const city = document.getElementById("city").value.trim();
   const days = Number(document.getElementById("days").value) || 90;
-  const month = Number(document.getElementById("month").value);
-  const day = Number(document.getElementById("day").value);
-  const useBday = month !== 0;
+  const chosen = janmaFromDropdowns();
+  if (chosen) {
+    saveJanma(chosen);
+    renderJanmaCard(chosen);
+  } else {
+    clearJanma();
+  }
+  /* the gregorian birthday is no longer part of the form - the vedic
+     birthday (janma tithi) is what the source calls "one's birthday" */
+  const useBday = false;
+  const month = 0;
+  const day = 0;
 
   try {
     const loc = await geocodeCity(city);
@@ -334,6 +379,8 @@ async function loadDates() {
         nak: f.nakshatra,
         masa: f.masa,
         yoga: f.yoga,
+        /* the vedic date, e.g. "Margashirsha Shukla Ashtami" */
+        vedicDate: f.vedicDate,
         url: drikPanchangUrl(y, m, d)
       };
       if (rReasons.length) restricted.push({ ...row, reason: rReasons.join(" & ") });
@@ -348,10 +395,13 @@ async function loadDates() {
     const janmaText = janma && Object.keys(janmaDays).length
       ? " — vedic birthday: " + Object.keys(janmaDays).sort().map((k) => formatDate(k, currentDateFormat)).join(", ")
       : "";
+    const today = dayFeatures(year, Number(nowStr.slice(5, 7)), Number(nowStr.slice(8, 10)),
+      loc.lat, loc.lon, tz);
 
     setStatus("📍 " + loc.address + " (" + loc.tz + ") — " + restricted.length +
       " restricted and " + auspicious.length + " special dates from " +
-      formatDate(nowStr, currentDateFormat) + janmaText);
+      formatDate(nowStr, currentDateFormat) +
+      " (" + today.vedicDate + ")" + janmaText);
 
     renderTable();
     renderFeeds(city, useBday, month, day);
@@ -446,8 +496,10 @@ function buildIcs(rows, title, summaryPrefix, name) {
       "UID:tarpana-" + s + "-" + name + "@tarpana-calendar",
       "DTSTART;VALUE=DATE:" + s,
       "DTEND;VALUE=DATE:" + n,
-      "SUMMARY:" + summaryPrefix + " (" + r.reason + ")",
-      "DESCRIPTION:Location: " + currentAddress + "\\nTithi: " + r.tithi +
+      "SUMMARY:" + summaryPrefix + " - " + (r.vedicDate || r.tithi),
+      "DESCRIPTION:Reason: " + r.reason + "\\nLocation: " + currentAddress +
+        "\\nVedic date: " + (r.vedicDate || "") +
+        "\\nTithi: " + r.tithi +
         "\\nNakshatra: " + r.nak + "\\nMasa: " + (r.masa || "") +
         "\\nYoga: " + (r.yoga || "") + "\\nVerify: " + r.url,
       "END:VEVENT"
@@ -470,7 +522,7 @@ function downloadAuspiciousIcs() {
     alert("No dates calculated yet — press \"Find Restricted Dates\" first.");
     return;
   }
-  saveIcs(buildIcs(currentAuspicious, "Tarpana Auspicious Days", "Vedic special day", "a"), "tarpana_auspicious.ics");
+  saveIcs(buildIcs(currentAuspicious, "Tarpana Auspicious Days", "Good for Tarpana", "a"), "tarpana_auspicious.ics");
 }
 
 function saveIcs(text, filename) {
@@ -495,8 +547,8 @@ function setView(view) {
   const head = document.getElementById("viewNote");
   if (head) {
     head.textContent = view === "restricted"
-      ? "Days on which sesame tarpana is not recommended."
-      : "Special days of the vedic calendar: Amavasya, Purnima, Sankranti, Pitri Paksha and visible eclipses.";
+      ? "Days on which tarpana with sesame seeds should not be done: a Sunday with Saptami tithi, a Friday with a Nanda tithi (1st, 6th or 11th), a Sunday with the Moon in Bharani, Krittika or Magha nakshatra, and your own birthday."
+      : "Days that are especially good for tarpana: Amavasya, an eclipse, Vyatipata yoga, a Sankranti and the Pitri Paksha.";
   }
   renderTable();
 }
@@ -511,6 +563,21 @@ function init() {
 
   document.getElementById("runBtn").addEventListener("click", loadDates);
 
+  /* the vedic birthday drop-downs */
+  const monthEl = document.getElementById("month");
+  const dayEl = document.getElementById("day");
+  if (monthEl) {
+    monthEl.innerHTML = "<option value=''>Skip Birthday</option>" +
+      VEDIC_MONTHS.map((m) => "<option value='" + escapeHtml(m) + "'>" + escapeHtml(m) + "</option>").join("");
+  }
+  if (dayEl) {
+    dayEl.innerHTML = "<option value='-1'>Skip Birthday</option>" +
+      VEDIC_TITHIS.map((t, i) => "<option value='" + i + "'>" + escapeHtml(t) + "</option>").join("");
+  }
+  syncDropdowns(loadJanma());
+  if (monthEl) monthEl.addEventListener("change", loadDates);
+  if (dayEl) dayEl.addEventListener("change", loadDates);
+
   const themeBtn = document.getElementById("themeToggle");
   if (themeBtn) themeBtn.addEventListener("click", toggleTheme);
 
@@ -524,6 +591,7 @@ function init() {
 
   applyTheme(currentTheme(), false);
   renderJanmaCard(loadJanma());
+  syncDropdowns(loadJanma());
   setView("restricted");
   loadDates();
 
